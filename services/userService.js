@@ -1,0 +1,579 @@
+const { getPrismaClient } = require('../config/database');
+const { redisUtils, cacheKeys } = require('../config/redis');
+const { ApiError } = require('../utils/apiError');
+const bcrypt = require('bcryptjs');
+
+const prisma = getPrismaClient();
+
+/**
+ * User Service
+ * Handles all user-related business logic
+ */
+class UserService {
+  /**
+   * Get user profile by ID
+   */
+  async getUserProfile(userId) {
+    try {
+      const user = await prisma.user.findUnique({
+        where: { id: userId },
+        select: {
+          id: true,
+          email: true,
+          phone: true,
+          accountType: true,
+          firstName: true,
+          lastName: true,
+          dateOfBirth: true,
+          gender: true,
+          locationCity: true,
+          locationCountry: true,
+          timezone: true,
+          profilePicture: true,
+          isVerified: true,
+          isActive: true,
+          parentId: true,
+          createdAt: true,
+          updatedAt: true,
+          parent: {
+            select: {
+              id: true,
+              firstName: true,
+              lastName: true,
+              email: true
+            }
+          },
+          children: {
+            select: {
+              id: true,
+              firstName: true,
+              lastName: true,
+              email: true,
+              dateOfBirth: true,
+              isActive: true,
+              createdAt: true
+            }
+          }
+        }
+      });
+
+      if (!user) {
+        throw new ApiError(404, 'User not found');
+      }
+
+      return user;
+    } catch (error) {
+      if (error instanceof ApiError) {
+        throw error;
+      }
+      console.error('[USER] Error getting user profile:', error);
+      throw new ApiError(500, 'Failed to get user profile');
+    }
+  }
+
+  /**
+   * Update user profile
+   */
+  async updateUserProfile(userId, updateData) {
+    try {
+      // Validate that user exists and is active
+      const existingUser = await prisma.user.findUnique({
+        where: { id: userId }
+      });
+
+      if (!existingUser) {
+        throw new ApiError(404, 'User not found');
+      }
+
+      if (!existingUser.isActive) {
+        throw new ApiError(403, 'Account is deactivated');
+      }
+
+      // Prepare update data (exclude sensitive fields)
+      const allowedFields = [
+        'firstName',
+        'lastName',
+        'dateOfBirth',
+        'gender',
+        'locationCity',
+        'locationCountry',
+        'timezone',
+        'profilePicture'
+      ];
+
+      const filteredData = {};
+      for (const field of allowedFields) {
+        if (updateData[field] !== undefined) {
+          filteredData[field] = updateData[field];
+        }
+      }
+
+      // Update user
+      const updatedUser = await prisma.user.update({
+        where: { id: userId },
+        data: {
+          ...filteredData,
+          updatedAt: new Date()
+        },
+        select: {
+          id: true,
+          email: true,
+          phone: true,
+          accountType: true,
+          firstName: true,
+          lastName: true,
+          dateOfBirth: true,
+          gender: true,
+          locationCity: true,
+          locationCountry: true,
+          timezone: true,
+          profilePicture: true,
+          isVerified: true,
+          isActive: true,
+          parentId: true,
+          updatedAt: true
+        }
+      });
+
+      // Clear user cache
+      await redisUtils.delete(cacheKeys.user(userId));
+
+      console.log(`[USER] Profile updated: ${userId}`);
+      return updatedUser;
+    } catch (error) {
+      if (error instanceof ApiError) {
+        throw error;
+      }
+      console.error('[USER] Error updating user profile:', error);
+      throw new ApiError(500, 'Failed to update user profile');
+    }
+  }
+
+  /**
+   * Update user profile picture
+   */
+  async updateProfilePicture(userId, profilePictureUrl) {
+    try {
+      // Validate that user exists and is active
+      const existingUser = await prisma.user.findUnique({
+        where: { id: userId }
+      });
+
+      if (!existingUser) {
+        throw new ApiError(404, 'User not found');
+      }
+
+      if (!existingUser.isActive) {
+        throw new ApiError(403, 'Account is deactivated');
+      }
+
+      // Update profile picture
+      const updatedUser = await prisma.user.update({
+        where: { id: userId },
+        data: {
+          profilePicture: profilePictureUrl,
+          updatedAt: new Date()
+        },
+        select: {
+          id: true,
+          profilePicture: true,
+          updatedAt: true
+        }
+      });
+
+      // Clear user cache
+      await redisUtils.delete(cacheKeys.user(userId));
+
+      console.log(`[USER] Profile picture updated: ${userId}`);
+      return updatedUser;
+    } catch (error) {
+      if (error instanceof ApiError) {
+        throw error;
+      }
+      console.error('[USER] Error updating profile picture:', error);
+      throw new ApiError(500, 'Failed to update profile picture');
+    }
+  }
+
+  /**
+   * Get user's children (for parent accounts)
+   */
+  async getUserChildren(parentId) {
+    try {
+      const parent = await prisma.user.findUnique({
+        where: { id: parentId }
+      });
+
+      if (!parent) {
+        throw new ApiError(404, 'Parent user not found');
+      }
+
+      if (parent.accountType !== 'PARENTS') {
+        throw new ApiError(403, 'Only parent accounts can access children');
+      }
+
+      const children = await prisma.user.findMany({
+        where: {
+          parentId: parentId,
+          isActive: true
+        },
+        select: {
+          id: true,
+          firstName: true,
+          lastName: true,
+          email: true,
+          dateOfBirth: true,
+          gender: true,
+          isVerified: true,
+          isActive: true,
+          createdAt: true,
+          updatedAt: true
+        },
+        orderBy: {
+          createdAt: 'asc'
+        }
+      });
+
+      return children;
+    } catch (error) {
+      if (error instanceof ApiError) {
+        throw error;
+      }
+      console.error('[USER] Error getting user children:', error);
+      throw new ApiError(500, 'Failed to get children');
+    }
+  }
+
+  /**
+   * Create child account
+   */
+  async createChildAccount(parentId, childData) {
+    try {
+      // Validate parent
+      const parent = await prisma.user.findUnique({
+        where: { id: parentId }
+      });
+
+      if (!parent) {
+        throw new ApiError(404, 'Parent user not found');
+      }
+
+      if (parent.accountType !== 'PARENTS') {
+        throw new ApiError(403, 'Only parent accounts can create children');
+      }
+
+      // Check if email already exists (if provided)
+      if (childData.email) {
+        const existingUser = await prisma.user.findUnique({
+          where: { email: childData.email }
+        });
+
+        if (existingUser) {
+          throw new ApiError(409, 'Email already exists');
+        }
+      }
+
+      // Generate a default password for child (parent can change later)
+      const defaultPassword = Math.random().toString(36).slice(-8);
+      const hashedPassword = await bcrypt.hash(defaultPassword, 12);
+
+      // Create child account
+      const child = await prisma.user.create({
+        data: {
+          email: childData.email || null,
+          phone: childData.phone || null,
+          passwordHash: hashedPassword,
+          accountType: 'CHILD',
+          firstName: childData.firstName,
+          lastName: childData.lastName,
+          dateOfBirth: childData.dateOfBirth ? new Date(childData.dateOfBirth) : null,
+          gender: childData.gender || 'MALE',
+          locationCity: parent.locationCity,
+          locationCountry: parent.locationCountry,
+          timezone: parent.timezone,
+          isVerified: true, // Child accounts are auto-verified
+          isActive: true,
+          parentId: parentId
+        },
+        select: {
+          id: true,
+          email: true,
+          phone: true,
+          accountType: true,
+          firstName: true,
+          lastName: true,
+          dateOfBirth: true,
+          gender: true,
+          isVerified: true,
+          isActive: true,
+          parentId: true,
+          createdAt: true
+        }
+      });
+
+      console.log(`[USER] Child account created: ${child.id} by parent: ${parentId}`);
+      
+      return {
+        child,
+        defaultPassword // Return this so parent can share with child
+      };
+    } catch (error) {
+      if (error instanceof ApiError) {
+        throw error;
+      }
+      console.error('[USER] Error creating child account:', error);
+      throw new ApiError(500, 'Failed to create child account');
+    }
+  }
+
+  /**
+   * Update child account (by parent)
+   */
+  async updateChildAccount(parentId, childId, updateData) {
+    try {
+      // Verify parent-child relationship
+      const child = await prisma.user.findUnique({
+        where: { id: childId },
+        include: {
+          parent: true
+        }
+      });
+
+      if (!child) {
+        throw new ApiError(404, 'Child not found');
+      }
+
+      if (child.parentId !== parentId) {
+        throw new ApiError(403, 'You can only update your own children');
+      }
+
+      // Prepare update data
+      const allowedFields = [
+        'firstName',
+        'lastName',
+        'dateOfBirth',
+        'gender',
+        'email',
+        'phone'
+      ];
+
+      const filteredData = {};
+      for (const field of allowedFields) {
+        if (updateData[field] !== undefined) {
+          filteredData[field] = updateData[field];
+        }
+      }
+
+      // Check email uniqueness if updating email
+      if (filteredData.email && filteredData.email !== child.email) {
+        const existingUser = await prisma.user.findUnique({
+          where: { email: filteredData.email }
+        });
+
+        if (existingUser) {
+          throw new ApiError(409, 'Email already exists');
+        }
+      }
+
+      // Update child
+      const updatedChild = await prisma.user.update({
+        where: { id: childId },
+        data: {
+          ...filteredData,
+          updatedAt: new Date()
+        },
+        select: {
+          id: true,
+          email: true,
+          phone: true,
+          firstName: true,
+          lastName: true,
+          dateOfBirth: true,
+          gender: true,
+          isVerified: true,
+          isActive: true,
+          updatedAt: true
+        }
+      });
+
+      console.log(`[USER] Child account updated: ${childId} by parent: ${parentId}`);
+      return updatedChild;
+    } catch (error) {
+      if (error instanceof ApiError) {
+        throw error;
+      }
+      console.error('[USER] Error updating child account:', error);
+      throw new ApiError(500, 'Failed to update child account');
+    }
+  }
+
+  /**
+   * Deactivate child account
+   */
+  async deactivateChildAccount(parentId, childId) {
+    try {
+      // Verify parent-child relationship
+      const child = await prisma.user.findUnique({
+        where: { id: childId }
+      });
+
+      if (!child) {
+        throw new ApiError(404, 'Child not found');
+      }
+
+      if (child.parentId !== parentId) {
+        throw new ApiError(403, 'You can only deactivate your own children');
+      }
+
+      // Deactivate child account
+      await prisma.user.update({
+        where: { id: childId },
+        data: {
+          isActive: false,
+          updatedAt: new Date()
+        }
+      });
+
+      // Deactivate all child's sessions
+      await prisma.userSession.updateMany({
+        where: { userId: childId },
+        data: { isActive: false }
+      });
+
+      console.log(`[USER] Child account deactivated: ${childId} by parent: ${parentId}`);
+      return { message: 'Child account deactivated successfully' };
+    } catch (error) {
+      if (error instanceof ApiError) {
+        throw error;
+      }
+      console.error('[USER] Error deactivating child account:', error);
+      throw new ApiError(500, 'Failed to deactivate child account');
+    }
+  }
+
+  /**
+   * Get user settings
+   */
+  async getUserSettings(userId) {
+    try {
+      const settings = await prisma.userNotificationSettings.findUnique({
+        where: { userId: userId }
+      });
+
+      // Return default settings if none exist
+      if (!settings) {
+        return {
+          prayerReminders: true,
+          communityNotifications: true,
+          systemNotifications: true,
+          pushNotifications: true,
+          emailNotifications: false,
+          reminderMinutesBefore: 10
+        };
+      }
+
+      return {
+        prayerReminders: settings.prayerReminders,
+        communityNotifications: settings.communityNotifications,
+        systemNotifications: settings.systemNotifications,
+        pushNotifications: settings.pushNotifications,
+        emailNotifications: settings.emailNotifications,
+        reminderMinutesBefore: settings.reminderMinutesBefore
+      };
+    } catch (error) {
+      console.error('[USER] Error getting user settings:', error);
+      throw new ApiError(500, 'Failed to get user settings');
+    }
+  }
+
+  /**
+   * Update user settings
+   */
+  async updateUserSettings(userId, settingsData) {
+    try {
+      const updatedSettings = await prisma.userNotificationSettings.upsert({
+        where: { userId: userId },
+        update: {
+          ...settingsData,
+          updatedAt: new Date()
+        },
+        create: {
+          userId: userId,
+          ...settingsData
+        }
+      });
+
+      console.log(`[USER] Settings updated: ${userId}`);
+      return {
+        prayerReminders: updatedSettings.prayerReminders,
+        communityNotifications: updatedSettings.communityNotifications,
+        systemNotifications: updatedSettings.systemNotifications,
+        pushNotifications: updatedSettings.pushNotifications,
+        emailNotifications: updatedSettings.emailNotifications,
+        reminderMinutesBefore: updatedSettings.reminderMinutesBefore
+      };
+    } catch (error) {
+      console.error('[USER] Error updating user settings:', error);
+      throw new ApiError(500, 'Failed to update user settings');
+    }
+  }
+
+  /**
+   * Search users (for admin or community features)
+   */
+  async searchUsers(query, options = {}) {
+    try {
+      const { page = 1, limit = 20, accountType } = options;
+      const skip = (page - 1) * limit;
+
+      const where = {
+        isActive: true,
+        OR: [
+          { firstName: { contains: query, mode: 'insensitive' } },
+          { lastName: { contains: query, mode: 'insensitive' } },
+          { email: { contains: query, mode: 'insensitive' } }
+        ]
+      };
+
+      if (accountType) {
+        where.accountType = accountType;
+      }
+
+      const [users, total] = await Promise.all([
+        prisma.user.findMany({
+          where,
+          select: {
+            id: true,
+            firstName: true,
+            lastName: true,
+            email: true,
+            accountType: true,
+            isVerified: true,
+            createdAt: true
+          },
+          skip,
+          take: limit,
+          orderBy: {
+            createdAt: 'desc'
+          }
+        }),
+        prisma.user.count({ where })
+      ]);
+
+      return {
+        users,
+        pagination: {
+          page,
+          limit,
+          total,
+          pages: Math.ceil(total / limit)
+        }
+      };
+    } catch (error) {
+      console.error('[USER] Error searching users:', error);
+      throw new ApiError(500, 'Failed to search users');
+    }
+  }
+}
+
+module.exports = new UserService();

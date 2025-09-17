@@ -1,0 +1,441 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// User model
+model User {
+  id              String    @id @default(cuid())
+  email           String?   @unique
+  phone           String?   @unique
+  passwordHash    String    @map("password_hash")
+  accountType     String    @default("INDIVIDUAL") @map("account_type")
+  firstName       String    @map("first_name")
+  lastName        String    @map("last_name")
+  dateOfBirth     DateTime? @map("date_of_birth")
+  gender          String    @default("MALE")
+  locationCity    String?   @map("location_city")
+  locationCountry String?   @map("location_country")
+  timezone        String    @default("UTC")
+  profilePicture  String?   @map("profile_picture")
+  isVerified      Boolean   @default(false) @map("is_verified")
+  isActive        Boolean   @default(true) @map("is_active")
+  parentId        String?   @map("parent_id")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  // Relations
+  sessions        UserSession[]
+  otpVerifications OtpVerification[]
+  prayerTimes     PrayerTime[]
+  prayerLogs      PrayerLog[]
+  qiblaLocations  QiblaLocation[]
+  tasbihSessions  TasbihSession[]
+  userDuas        UserDua[]
+  communityPosts  CommunityPost[]
+  postComments    PostComment[]
+  postLikes       PostLike[]
+  commentLikes    CommentLike[]
+  notifications   Notification[]
+  notificationSettings UserNotificationSettings?
+  pushTokens      PushNotificationToken[]
+  preferences     UserPreferences?
+  learningSchedules LearningSchedule[]
+  screenTimeSettings ScreenTimeSettings?
+  reminderPreferences ReminderPreferences?
+  subscriptions   UserSubscription[]
+  paymentTransactions PaymentTransaction[]
+  parent          User?     @relation("UserParent", fields: [parentId], references: [id])
+  children        User[]    @relation("UserParent")
+
+  @@map("users")
+}
+
+// User Session model
+model UserSession {
+  id           String   @id @default(cuid())
+  userId       String   @map("user_id")
+  refreshToken String   @map("refresh_token")
+  deviceInfo   String?  @map("device_info") // JSON as string
+  ipAddress    String?  @map("ip_address")
+  isActive     Boolean  @default(true) @map("is_active")
+  expiresAt    DateTime @map("expires_at")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_sessions")
+}
+
+// OTP Verification model
+model OtpVerification {
+  id        String   @id @default(cuid())
+  userId    String   @map("user_id")
+  otpCode   String   @map("otp_code")
+  otpType   String   @map("otp_type")
+  expiresAt DateTime @map("expires_at")
+  isUsed    Boolean  @default(false) @map("is_used")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("otp_verifications")
+}
+
+// Prayer Time model
+model PrayerTime {
+  id                String   @id @default(cuid())
+  userId            String   @map("user_id")
+  date              DateTime
+  fajrTime          DateTime @map("fajr_time")
+  sunriseTime       DateTime @map("sunrise_time")
+  dhuhrTime         DateTime @map("dhuhr_time")
+  asrTime           DateTime @map("asr_time")
+  maghribTime       DateTime @map("maghrib_time")
+  ishaTime          DateTime @map("isha_time")
+  calculationMethod String   @default("MWL") @map("calculation_method")
+  latitude          Float?
+  longitude         Float?
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, date])
+  @@map("prayer_times")
+}
+
+// Prayer Log model
+model PrayerLog {
+  id          String   @id @default(cuid())
+  userId      String   @map("user_id")
+  prayerName  String   @map("prayer_name")
+  prayerDate  DateTime @map("prayer_date")
+  prayerTime  DateTime @map("prayer_time")
+  notes       String?
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, prayerName, prayerDate])
+  @@map("prayer_logs")
+}
+
+// Qibla Location model
+model QiblaLocation {
+  id              String   @id @default(cuid())
+  userId          String   @map("user_id")
+  locationName    String?  @map("location_name")
+  latitude        Float
+  longitude       Float
+  qiblaDirection  Float    @map("qibla_direction")
+  isFavorite      Boolean  @default(false) @map("is_favorite")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("qibla_locations")
+}
+
+// Tasbih Session model
+model TasbihSession {
+  id           String    @id @default(cuid())
+  userId       String    @map("user_id")
+  tasbihName   String    @map("tasbih_name")
+  targetCount  Int       @default(33) @map("target_count")
+  currentCount Int       @default(0) @map("current_count")
+  isCompleted  Boolean   @default(false) @map("is_completed")
+  sessionDate  DateTime  @default(now()) @map("session_date")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("tasbih_sessions")
+}
+
+// Dua model
+model Dua {
+  id             String    @id @default(cuid())
+  title          String
+  arabicText     String    @map("arabic_text")
+  transliteration String
+  translation    String
+  category       String?
+  source         String?
+  audioUrl       String?   @map("audio_url")
+  readCount      Int       @default(0) @map("read_count")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+
+  userDuas UserDua[]
+
+  @@map("duas")
+}
+
+// User Dua model (for favorites)
+model UserDua {
+  id         String    @id @default(cuid())
+  userId     String    @map("user_id")
+  duaId      String    @map("dua_id")
+  isFavorite Boolean   @default(true) @map("is_favorite")
+  readCount  Int       @default(0) @map("read_count")
+  createdAt  DateTime  @default(now()) @map("created_at")
+  updatedAt  DateTime  @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  dua  Dua  @relation(fields: [duaId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, duaId])
+  @@map("user_duas")
+}
+
+// Community Post model
+model CommunityPost {
+  id            String    @id @default(cuid())
+  userId        String    @map("user_id")
+  title         String?
+  content       String
+  postType      String    @default("TEXT") @map("post_type")
+  mediaUrls     String?   @map("media_urls") // JSON as string
+  tags          String?   // JSON as string
+  isPublic      Boolean   @default(true) @map("is_public")
+  likesCount    Int       @default(0) @map("likes_count")
+  commentsCount Int       @default(0) @map("comments_count")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  user     User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  comments PostComment[]
+  likes    PostLike[]
+
+  @@map("community_posts")
+}
+
+// Post Comment model
+model PostComment {
+  id              String    @id @default(cuid())
+  postId          String    @map("post_id")
+  userId          String    @map("user_id")
+  parentCommentId String?   @map("parent_comment_id")
+  content         String
+  likesCount      Int       @default(0) @map("likes_count")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  post          CommunityPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+  user          User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  parentComment PostComment?  @relation("CommentReplies", fields: [parentCommentId], references: [id])
+  replies       PostComment[] @relation("CommentReplies")
+  likes         CommentLike[]
+
+  @@map("post_comments")
+}
+
+// Post Like model
+model PostLike {
+  id        String   @id @default(cuid())
+  postId    String   @map("post_id")
+  userId    String   @map("user_id")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  post CommunityPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+  user User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([postId, userId])
+  @@map("post_likes")
+}
+
+// Comment Like model
+model CommentLike {
+  id        String   @id @default(cuid())
+  commentId String   @map("comment_id")
+  userId    String   @map("user_id")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  comment PostComment @relation(fields: [commentId], references: [id], onDelete: Cascade)
+  user    User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([commentId, userId])
+  @@map("comment_likes")
+}
+
+// Notification model
+model Notification {
+  id               String   @id @default(cuid())
+  userId           String   @map("user_id")
+  title            String
+  message          String
+  notificationType String   @map("notification_type")
+  data             String?  // JSON as string
+  isRead           Boolean  @default(false) @map("is_read")
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("notifications")
+}
+
+// User Notification Settings model
+model UserNotificationSettings {
+  id                     String   @id @default(cuid())
+  userId                 String   @unique @map("user_id")
+  prayerReminders        Boolean  @default(true) @map("prayer_reminders")
+  communityNotifications Boolean  @default(true) @map("community_notifications")
+  systemNotifications    Boolean  @default(true) @map("system_notifications")
+  pushNotifications      Boolean  @default(true) @map("push_notifications")
+  emailNotifications     Boolean  @default(false) @map("email_notifications")
+  reminderMinutesBefore  Int      @default(10) @map("reminder_minutes_before")
+  createdAt              DateTime @default(now()) @map("created_at")
+  updatedAt              DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_notification_settings")
+}
+
+// Push Notification Token model
+model PushNotificationToken {
+  id          String   @id @default(cuid())
+  userId      String   @map("user_id")
+  deviceToken String   @map("device_token")
+  deviceType  String   @map("device_type")
+  isActive    Boolean  @default(true) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, deviceToken])
+  @@map("push_notification_tokens")
+}
+
+// User Preferences model
+model UserPreferences {
+  id              String   @id @default(cuid())
+  userId          String   @unique @map("user_id")
+  learningFocus   String?  @map("learning_focus") // JSON array as string
+  appNotification Boolean  @default(true) @map("app_notification")
+  filtering       Boolean  @default(true) @map("filtering")
+  generalSetting  Boolean  @default(true) @map("general_setting")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_preferences")
+}
+
+// Learning Schedule model
+model LearningSchedule {
+  id               String   @id @default(cuid())
+  userId           String   @map("user_id")
+  scheduleType     String   @default("daily") @map("schedule_type") // 'daily' or 'weekly'
+  startTime        String   @map("start_time")
+  endTime          String   @map("end_time")
+  dayOfWeek        Int?     @map("day_of_week") // 0-6 for weekly schedules
+  isActive         Boolean  @default(true) @map("is_active")
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("learning_schedules")
+}
+
+// Screen Time Settings model
+model ScreenTimeSettings {
+  id                String   @id @default(cuid())
+  userId            String   @unique @map("user_id")
+  screenTimeEnabled Boolean  @default(true) @map("screen_time_enabled")
+  dailyLimitMinutes Int?     @map("daily_limit_minutes")
+  reminderEnabled   Boolean  @default(true) @map("reminder_enabled")
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("screen_time_settings")
+}
+
+// Reminder Preferences model
+model ReminderPreferences {
+  id                 String   @id @default(cuid())
+  userId             String   @unique @map("user_id")
+  prayerTimes        Boolean  @default(true) @map("prayer_times")
+  dailyAmal          Boolean  @default(true) @map("daily_amal")
+  learningActivities Boolean  @default(false) @map("learning_activities")
+  createdAt          DateTime @default(now()) @map("created_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("reminder_preferences")
+}
+
+// Subscription Plans model
+model SubscriptionPlan {
+  id          String   @id @default(cuid())
+  planId      String   @unique @map("plan_id") // 'free', 'monthly', 'yearly', 'lifetime'
+  name        String
+  description String
+  price       Float?
+  period      String?  // 'month', 'year', 'lifetime'
+  features    String   @map("features") // JSON array as string
+  isActive    Boolean  @default(true) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  subscriptions UserSubscription[]
+
+  @@map("subscription_plans")
+}
+
+// User Subscriptions model
+model UserSubscription {
+  id                String            @id @default(cuid())
+  userId            String            @map("user_id")
+  planId            String            @map("plan_id")
+  status            String            @default("active") @map("status") // 'active', 'cancelled', 'expired', 'pending'
+  startDate         DateTime          @default(now()) @map("start_date")
+  endDate           DateTime?         @map("end_date")
+  autoRenew         Boolean           @default(true) @map("auto_renew")
+  paymentMethod     String?           @map("payment_method")
+  transactionId     String?           @map("transaction_id")
+  createdAt         DateTime          @default(now()) @map("created_at")
+  updatedAt         DateTime          @updatedAt @map("updated_at")
+
+  user User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  plan SubscriptionPlan @relation(fields: [planId], references: [planId], onDelete: Cascade)
+
+  @@map("user_subscriptions")
+}
+
+// Payment Transactions model
+model PaymentTransaction {
+  id                String   @id @default(cuid())
+  userId            String   @map("user_id")
+  subscriptionId    String?  @map("subscription_id")
+  amount            Float
+  currency          String   @default("USD")
+  paymentMethod     String   @map("payment_method") // 'stripe', 'apple_pay', 'google_pay'
+  transactionId     String   @unique @map("transaction_id")
+  status            String   @map("status") // 'pending', 'completed', 'failed', 'refunded'
+  metadata          String?  @map("metadata") // JSON as string
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("payment_transactions")
+}

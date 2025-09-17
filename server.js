@@ -1,0 +1,174 @@
+const express = require('express');
+const cors = require('cors');
+const helmet = require('helmet');
+const compression = require('compression');
+const rateLimit = require('express-rate-limit');
+require('dotenv').config();
+
+// Import configurations
+const { connectDatabase } = require('./config/database');
+const { connectRedis } = require('./config/redis');
+const { errorHandler } = require('./middleware/errorHandler');
+const logger = require('./middleware/logger');
+
+// Import routes
+const authRoutes = require('./routes/authRoutes');
+const userRoutes = require('./routes/userRoutes');
+const prayerRoutes = require('./routes/prayerRoutes');
+const notificationRoutes = require('./routes/notificationRoutes');
+const islamicToolsRoutes = require('./routes/islamicToolsRoutes');
+const communityRoutes = require('./routes/communityRoutes');
+const preferencesRoutes = require('./routes/preferencesRoutes');
+const subscriptionRoutes = require('./routes/subscriptionRoutes');
+
+const app = express();
+const PORT = process.env.PORT || 3000;
+
+// Security middleware
+app.use(helmet({
+  contentSecurityPolicy: {
+    directives: {
+      defaultSrc: ["'self'"],
+      styleSrc: ["'self'", "'unsafe-inline'"],
+      scriptSrc: ["'self'"],
+      imgSrc: ["'self'", "data:", "https:"],
+    },
+  },
+  crossOriginEmbedderPolicy: false,
+}));
+
+// CORS configuration
+const corsOptions = {
+  origin: process.env.CORS_ORIGIN?.split(',') || ['http://localhost:3000'],
+  credentials: true,
+  optionsSuccessStatus: 200,
+  methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With'],
+};
+app.use(cors(corsOptions));
+
+// General middleware
+app.use(compression());
+app.use(express.json({ limit: '10mb' }));
+app.use(express.urlencoded({ extended: true, limit: '10mb' }));
+
+// Serve static files for uploads
+app.use('/uploads', express.static('uploads'));
+
+// Request logging
+app.use(logger);
+
+// Rate limiting
+const limiter = rateLimit({
+  windowMs: parseInt(process.env.RATE_LIMIT_WINDOW_MS || '900000'), // 15 minutes
+  max: parseInt(process.env.RATE_LIMIT_MAX_REQUESTS || '100'), // limit each IP to 100 requests per windowMs
+  message: {
+    error: 'Too many requests from this IP, please try again later.',
+    code: 'RATE_LIMIT_EXCEEDED',
+  },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+app.use('/api', limiter);
+
+// Health check endpoint
+app.get('/health', async (req, res) => {
+  try {
+    // You can add database connectivity checks here
+    res.json({
+      status: 'OK',
+      timestamp: new Date().toISOString(),
+      uptime: process.uptime(),
+      environment: process.env.NODE_ENV || 'development',
+      version: process.env.npm_package_version || '1.0.0'
+    });
+  } catch (error) {
+    res.status(503).json({
+      status: 'ERROR',
+      message: 'Service unavailable'
+    });
+  }
+});
+
+// API routes
+const apiVersion = process.env.API_VERSION || 'v1';
+app.use(`/api/${apiVersion}/auth`, authRoutes);
+app.use(`/api/${apiVersion}/users`, userRoutes);
+app.use(`/api/${apiVersion}/prayers`, prayerRoutes);
+app.use(`/api/${apiVersion}/notifications`, notificationRoutes);
+app.use(`/api/${apiVersion}/islamic-tools`, islamicToolsRoutes);
+app.use(`/api/${apiVersion}/community`, communityRoutes);
+app.use(`/api/${apiVersion}/preferences`, preferencesRoutes);
+app.use(`/api/${apiVersion}/subscriptions`, subscriptionRoutes);
+
+// Welcome route
+app.get('/', (req, res) => {
+  res.json({
+    message: 'Welcome to Ibadah API',
+    version: '1.0.0',
+    documentation: `/api/${apiVersion}/docs`,
+    health: '/health'
+  });
+});
+
+// 404 handler
+app.use('*', (req, res) => {
+  res.status(404).json({
+    error: 'Route not found',
+    path: req.originalUrl,
+    method: req.method
+  });
+});
+
+// Error handling middleware
+app.use(errorHandler);
+
+// Graceful shutdown handlers
+process.on('SIGTERM', async () => {
+  console.log('[INFO] SIGTERM received, shutting down gracefully...');
+  // Add cleanup logic here
+  process.exit(0);
+});
+
+process.on('SIGINT', async () => {
+  console.log('[INFO] SIGINT received, shutting down gracefully...');
+  // Add cleanup logic here
+  process.exit(0);
+});
+
+process.on('unhandledRejection', (reason, promise) => {
+  console.error('[ERROR] Unhandled Rejection at:', promise, 'reason:', reason);
+});
+
+process.on('uncaughtException', (error) => {
+  console.error('[ERROR] Uncaught Exception:', error);
+});
+
+// Start server
+async function startServer() {
+  try {
+    // Initialize database connection
+    await connectDatabase();
+    console.log('[INFO] ✅ Database connected successfully');
+
+    // Initialize Redis connection
+    await connectRedis();
+    console.log('[INFO] ✅ Redis connected successfully');
+
+    // Start HTTP server
+    app.listen(PORT, () => {
+      console.log('[INFO] 🚀 Ibadah API Server running on port', PORT);
+      console.log('[INFO] 📖 Environment:', process.env.NODE_ENV || 'development');
+      console.log('[INFO] 🔗 Health check: http://localhost:' + PORT + '/health');
+      console.log('[INFO] 📚 API Documentation: http://localhost:' + PORT + '/api/' + apiVersion + '/docs');
+    });
+  } catch (error) {
+    console.error('[ERROR] Failed to start server:', error);
+    process.exit(1);
+  }
+}
+
+// Start the server
+startServer();
+
+module.exports = app;
