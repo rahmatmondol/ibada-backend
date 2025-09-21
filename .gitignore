@@ -1,6 +1,58 @@
-# exclude all for commit
-.env
-node_modules
-ecosystem.config.js
+# Logs
 logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Dependency directories
+node_modules/
+jspm_packages/
+
+# Optional npm cache directory
+.npm
+
+# Optional eslint cache
+.eslintcache
+
+# Optional stylelint cache
+.stylelintcache
+
+# Build / production
+dist/
+build/
+out/
+.next/
+.nuxt/
+.svelte-kit/
+
+# Testing
+coverage/
+.nyc_output/
+
+# Environment variables
+.env
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+
+# IDE/editor
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS generated files
+.DS_Store
+Thumbs.db
+
+# Package locks (optional — if you prefer not to commit them)
+package-lock.json
+yarn.lock
+pnpm-lock.yaml
+
+uploads
 prisma
+ecosystem.config.js
