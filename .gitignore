@@ -1,0 +1,6 @@
+# exclude all for commit
+.env
+node_modules
+ecosystem.config.js
+logs
+prisma
