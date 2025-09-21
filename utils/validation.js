@@ -674,6 +674,66 @@ function validateReminderPreferences(req, res, next) {
   }
 }
 
+/**
+ * Validate Google authentication data
+ */
+function validateGoogleAuth(req, res, next) {
+  try {
+    const { idToken, deviceInfo } = req.body;
+    const errors = [];
+
+    // Validate idToken
+    if (!idToken) {
+      errors.push('Google ID token is required');
+    } else if (typeof idToken !== 'string' || idToken.trim().length === 0) {
+      errors.push('Google ID token must be a non-empty string');
+    }
+
+    // Validate deviceInfo (optional)
+    if (deviceInfo !== undefined && typeof deviceInfo !== 'string') {
+      errors.push('Device info must be a string');
+    }
+
+    if (errors.length > 0) {
+      throw new ApiError(400, 'Validation failed', ErrorCodes.VALIDATION_ERROR, { errors });
+    }
+
+    next();
+  } catch (error) {
+    next(error);
+  }
+}
+
+/**
+ * Validate Apple authentication data
+ */
+function validateAppleAuth(req, res, next) {
+  try {
+    const { identityToken, deviceInfo } = req.body;
+    const errors = [];
+
+    // Validate identityToken
+    if (!identityToken) {
+      errors.push('Apple identity token is required');
+    } else if (typeof identityToken !== 'string' || identityToken.trim().length === 0) {
+      errors.push('Apple identity token must be a non-empty string');
+    }
+
+    // Validate deviceInfo (optional)
+    if (deviceInfo !== undefined && typeof deviceInfo !== 'string') {
+      errors.push('Device info must be a string');
+    }
+
+    if (errors.length > 0) {
+      throw new ApiError(400, 'Validation failed', ErrorCodes.VALIDATION_ERROR, { errors });
+    }
+
+    next();
+  } catch (error) {
+    next(error);
+  }
+}
+
 module.exports = {
   // Validation helpers
   isValidEmail,
@@ -703,6 +763,8 @@ module.exports = {
   validateReminderPreferences,
   validateSubscription,
   validatePayment,
+  validateGoogleAuth,
+  validateAppleAuth,
   
   // Sanitization
   sanitizeInput,
