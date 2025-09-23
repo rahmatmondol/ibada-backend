@@ -3,7 +3,7 @@ const rateLimit = require('express-rate-limit');
 const authController = require('../controllers/authController');
 const { authenticateToken, optionalAuth, requireVerification, sensitiveOperationLogger } = require('../middleware/auth');
 const { asyncHandler } = require('../middleware/errorHandler');
-const { validateRegistration, validateLogin, validateOTP, validateRequestPasswordReset, validatePasswordReset } = require('../utils/validation');
+const { validateRegistration, validateLogin, validateOTP, validateRequestPasswordReset, validatePasswordReset, validateGoogleAuth, validateAppleAuth } = require('../utils/validation');
 
 const router = express.Router();
 
@@ -174,6 +174,28 @@ router.get('/status',
 router.get('/validate', 
   authenticateToken,
   asyncHandler(authController.validateToken)
+);
+
+/**
+ * @route   POST /api/v1/auth/google
+ * @desc    Google authentication
+ * @access  Public
+ */
+router.post('/google', 
+  authRateLimit,
+  validateGoogleAuth,
+  asyncHandler(authController.googleAuth)
+);
+
+/**
+ * @route   POST /api/v1/auth/apple
+ * @desc    Apple authentication
+ * @access  Public
+ */
+router.post('/apple', 
+  authRateLimit,
+  validateAppleAuth,
+  asyncHandler(authController.appleAuth)
 );
 
 module.exports = router;

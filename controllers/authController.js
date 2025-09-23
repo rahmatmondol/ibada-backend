@@ -924,6 +924,52 @@ class AuthService {
       next(error);
     }
   }
+
+  /**
+   * Google authentication
+   */
+  async googleAuth(req, res, next) {
+    try {
+      const { idToken, deviceInfo } = req.body;
+      
+      if (!idToken) {
+        throw new ApiError(400, 'Google ID token is required');
+      }
+
+      const result = await authService.googleAuth(idToken, req.ip, deviceInfo);
+
+      res.json({
+        success: true,
+        message: 'Google authentication successful',
+        data: result
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * Apple authentication
+   */
+  async appleAuth(req, res, next) {
+    try {
+      const { identityToken, deviceInfo } = req.body;
+      
+      if (!identityToken) {
+        throw new ApiError(400, 'Apple identity token is required');
+      }
+
+      const result = await authService.appleAuth(identityToken, req.ip, deviceInfo);
+
+      res.json({
+        success: true,
+        message: 'Apple authentication successful',
+        data: result
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
 }
 
 const authServiceInstance = new AuthService();
