@@ -133,7 +133,7 @@ class AuthService {
       firstName: user.firstName,
       lastName: user.lastName,
       accountType: user.accountType,
-      isVerified: user.isVerified
+      isVerified: user.isVerified,
     };
     
     const tokens = this.generateTokens(payload);
@@ -176,7 +176,8 @@ class AuthService {
         lastName: user.lastName,
         accountType: user.accountType,
         isVerified: user.isVerified,
-        createdAt: user.createdAt
+        createdAt: user.createdAt,
+        profilePicture: user.profilePicture
       },
       tokens,
       requiresVerification: !user.isVerified
@@ -259,7 +260,8 @@ class AuthService {
         lastName: user.lastName,
         accountType: user.accountType,
         isVerified: user.isVerified,
-        createdAt: user.createdAt
+        createdAt: user.createdAt,
+        profilePicture: user.profilePicture
       },
       tokens,
       requiresVerification: !user.isVerified
@@ -656,6 +658,138 @@ class AuthService {
     // Implementation for password change
     // This is a simplified version
     throw new ApiError(501, 'Password change not implemented yet');
+  }
+
+  /**
+   * Google authentication with Firebase
+   */
+  async googleAuth(idToken, ipAddress, deviceInfo) {
+    try {
+      // Verify Firebase ID token
+      const decodedToken = await firebaseService.verifyIdToken(idToken);
+      
+      if (!decodedToken) {
+        throw new ApiError(401, 'Invalid Google token');
+      }
+
+      const { uid, email, name, picture, email_verified } = decodedToken;
+      
+      if (!email) {
+        throw new ApiError(400, 'Email is required for Google authentication');
+      }
+
+      // Check if user already exists
+      let user = await prisma.user.findUnique({
+        where: { email }
+      });
+
+      if (user) {
+        // Update user info if needed
+        if (!user.isVerified && email_verified) {
+          user = await prisma.user.update({
+            where: { id: user.id },
+            data: {
+              isVerified: true,
+              profilePicture: picture || user.profilePicture,
+              updatedAt: new Date()
+            }
+          });
+        }
+      } else {
+        // Create new user
+        const nameParts = name ? name.split(' ') : ['', ''];
+        const firstName = nameParts[0] || 'User';
+        const lastName = nameParts.slice(1).join(' ') || '';
+        
+        user = await prisma.user.create({
+          data: {
+            email,
+            firstName,
+            lastName,
+            profilePicture: picture,
+            isVerified: email_verified || false,
+            passwordHash: '', // No password for Google users
+            accountType: 'INDIVIDUAL'
+          }
+        });
+      }
+
+      // Generate tokens
+      const payload = {
+        userId: user.id,
+        email: user.email,
+        phone: user.phone,
+        firstName: user.firstName,
+        lastName: user.lastName,
+        accountType: user.accountType,
+        isVerified: user.isVerified
+      };
+
+      const tokens = this.generateTokens(payload);
+
+      // Store session
+      await this.storeUserSession(user.id, tokens.refreshToken, deviceInfo, ipAddress);
+
+      // Cache user data
+      await redisUtils.set(
+        cacheKeys.user(user.id),
+        {
+          id: user.id,
+          email: user.email,
+          phone: user.phone,
+          firstName: user.firstName,
+          lastName: user.lastName,
+          accountType: user.accountType,
+          isVerified: user.isVerified
+        },
+        3600 // 1 hour
+      );
+
+      console.log('[AUTH] Google authentication successful', user.id, {
+        email: user.email,
+        accountType: user.accountType,
+        isNewUser: !user.createdAt || (new Date() - user.createdAt) < 60000 // Created within last minute
+      });
+
+      return {
+        user: {
+          id: user.id,
+          email: user.email,
+          phone: user.phone,
+          firstName: user.firstName,
+          lastName: user.lastName,
+          accountType: user.accountType,
+          isVerified: user.isVerified,
+          profilePicture: user.profilePicture,
+          createdAt: user.createdAt
+        },
+        tokens,
+        requiresVerification: false // Google users are typically pre-verified
+      };
+    } catch (error) {
+      if (error instanceof ApiError) {
+        throw error;
+      }
+      console.error('[AUTH] Error in Google authentication:', error);
+      throw new ApiError(500, 'Google authentication failed');
+    }
+  }
+
+  /**
+   * Apple authentication (placeholder for future implementation)
+   */
+  async appleAuth(identityToken, ipAddress, deviceInfo) {
+    try {
+      // TODO: Implement Apple Sign-In verification
+      // This would require Apple's public keys and JWT verification
+      throw new ApiError(501, 'Apple authentication not implemented yet');
+    } catch (error) {
+      if (error instanceof ApiError) {
+        throw error;
+      }
+      console.error('[AUTH] Error in Apple authentication:', error);
+      throw new ApiError(500, 'Apple authentication failed');
+    }
   }
 }
 

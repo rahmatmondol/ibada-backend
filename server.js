@@ -24,6 +24,9 @@ const subscriptionRoutes = require('./routes/subscriptionRoutes');
 const app = express();
 const PORT = process.env.PORT || 3000;
 
+// Trust proxy configuration for rate limiting behind nginx
+app.set('trust proxy', 1);
+
 // Security middleware
 app.use(helmet({
   contentSecurityPolicy: {

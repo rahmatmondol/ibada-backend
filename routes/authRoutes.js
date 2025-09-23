@@ -106,19 +106,31 @@ router.post('/request-password-reset',
   sensitiveRateLimit,
   validateRequestPasswordReset,
   sensitiveOperationLogger,
-  asyncHandler(authController.requestPasswordReset)
+  asyncHandler(authController.requestPasswordResetController)
+);
+
+/**
+ * @route   POST /api/v1/auth/reset-otp-verify
+ * @desc    Verify OTP for password reset and get JWT token
+ * @access  Public
+ */
+router.post('/reset-otp-verify', 
+  sensitiveRateLimit,
+  validateOTP,
+  sensitiveOperationLogger,
+  asyncHandler(authController.resetPasswordOTPVerifyController)
 );
 
 /**
  * @route   POST /api/v1/auth/reset-password
- * @desc    Reset password
+ * @desc    Reset password with JWT token
  * @access  Public
  */
 router.post('/reset-password', 
   sensitiveRateLimit,
   validatePasswordReset,
   sensitiveOperationLogger,
-  asyncHandler(authController.resetPassword)
+  asyncHandler(authController.resetPasswordController)
 );
 
 /**

@@ -193,19 +193,11 @@ function validateRequestPasswordReset(req, res, next) {
  * Password reset validation middleware
  */
 function validatePasswordReset(req, res, next) {
-  const { email, otpCode, newPassword } = req.body;
+  const { resetToken, newPassword } = req.body;
   const errors = [];
   
-  if (!email) {
-    errors.push('Email is required');
-  } else if (!isValidEmail(email)) {
-    errors.push('Invalid email format');
-  }
-  
-  if (!otpCode) {
-    errors.push('OTP code is required');
-  } else if (!isValidOTP(otpCode)) {
-    errors.push('OTP must be a 4-digit number');
+  if (!resetToken) {
+    errors.push('Reset token is required');
   }
   
   if (!newPassword) {
