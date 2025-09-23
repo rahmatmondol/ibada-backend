@@ -16,9 +16,18 @@ function isValidEmail(email) {
  * Validate phone number format
  */
 function isValidPhone(phone) {
-  // Basic phone validation - can be enhanced based on requirements
-  const phoneRegex = /^[+]?[1-9]\d{1,14}$/;
-  return phoneRegex.test(phone.replace(/[\s-()]/g, ''));
+  // Enhanced phone validation to support various international formats including Bangladeshi numbers
+  // Remove spaces, hyphens, and parentheses
+  const cleanPhone = phone.replace(/[\s-()]/g, '');
+
+  // Support multiple formats:
+  // 1. International format with + (e.g., +8801865546557)
+  // 2. Local format starting with 0 (e.g., 01865546557) - Bangladeshi format
+  // 3. International format without + (e.g., 8801865546557)
+  // 4. Other international formats
+  const phoneRegex = /^(\+?[1-9]\d{1,14}|0\d{10,14})$/;
+
+  return phoneRegex.test(cleanPhone) && cleanPhone.length >= 10 && cleanPhone.length <= 15;
 }
 
 /**
@@ -126,19 +135,19 @@ function validateRegistration(req, res, next) {
 function validateLogin(req, res, next) {
   const { email, password } = req.body;
   const errors = [];
-  
+
   if (!email) {
     errors.push('Email or phone number is required');
   }
-  
+
   if (!password) {
     errors.push('Password is required');
   }
-  
+
   if (errors.length > 0) {
     return next(new ApiError(400, 'Validation failed', ErrorCodes.VALIDATION_ERROR, { errors }));
   }
-  
+
   next();
 }
 
@@ -148,24 +157,24 @@ function validateLogin(req, res, next) {
 function validateOTP(req, res, next) {
   const { otpCode, otpType } = req.body;
   const errors = [];
-  
+
   if (!otpCode) {
     errors.push('OTP code is required');
   } else if (!isValidOTP(otpCode)) {
     errors.push('OTP must be a 4-digit number');
   }
-  
+
   if (otpType) {
     const validOtpTypes = ['REGISTRATION', 'LOGIN', 'PASSWORD_RESET'];
     if (!validOtpTypes.includes(otpType)) {
       errors.push('Invalid OTP type');
     }
   }
-  
+
   if (errors.length > 0) {
     return next(new ApiError(400, 'Validation failed', ErrorCodes.VALIDATION_ERROR, { errors }));
   }
-  
+
   next();
 }
 
@@ -175,17 +184,17 @@ function validateOTP(req, res, next) {
 function validateRequestPasswordReset(req, res, next) {
   const { email } = req.body;
   const errors = [];
-  
+
   if (!email) {
     errors.push('Email is required');
   } else if (!isValidEmail(email)) {
     errors.push('Invalid email format');
   }
-  
+
   if (errors.length > 0) {
     return next(new ApiError(400, 'Validation failed', ErrorCodes.VALIDATION_ERROR, { errors }));
   }
-  
+
   next();
 }
 
@@ -195,21 +204,21 @@ function validateRequestPasswordReset(req, res, next) {
 function validatePasswordReset(req, res, next) {
   const { resetToken, newPassword } = req.body;
   const errors = [];
-  
+
   if (!resetToken) {
     errors.push('Reset token is required');
   }
-  
+
   if (!newPassword) {
     errors.push('New password is required');
   } else if (!isValidPassword(newPassword)) {
     errors.push('Password must be at least 8 characters long and contain at least one uppercase letter, one lowercase letter, and one number');
   }
-  
+
   if (errors.length > 0) {
     return next(new ApiError(400, 'Validation failed', ErrorCodes.VALIDATION_ERROR, { errors }));
   }
-  
+
   next();
 }
 
@@ -219,25 +228,25 @@ function validatePasswordReset(req, res, next) {
 function validateChangePassword(req, res, next) {
   const { currentPassword, newPassword } = req.body;
   const errors = [];
-  
+
   if (!currentPassword) {
     errors.push('Current password is required');
   }
-  
+
   if (!newPassword) {
     errors.push('New password is required');
   } else if (!isValidPassword(newPassword)) {
     errors.push('Password must be at least 8 characters long and contain at least one uppercase letter, one lowercase letter, and one number');
   }
-  
+
   if (currentPassword === newPassword) {
     errors.push('New password must be different from current password');
   }
-  
+
   if (errors.length > 0) {
     return next(new ApiError(400, 'Validation failed', ErrorCodes.VALIDATION_ERROR, { errors }));
   }
-  
+
   next();
 }
 
@@ -247,42 +256,42 @@ function validateChangePassword(req, res, next) {
 function validateProfileUpdate(req, res, next) {
   const { firstName, lastName, dateOfBirth, gender, locationCity, locationCountry, timezone } = req.body;
   const errors = [];
-  
+
   if (firstName !== undefined && !isValidName(firstName)) {
     errors.push('First name must be 2-50 characters and contain only letters, spaces, hyphens, and apostrophes');
   }
-  
+
   if (lastName !== undefined && !isValidName(lastName)) {
     errors.push('Last name must be 2-50 characters and contain only letters, spaces, hyphens, and apostrophes');
   }
-  
+
   if (dateOfBirth !== undefined) {
     const birthDate = new Date(dateOfBirth);
     if (isNaN(birthDate.getTime()) || birthDate > new Date()) {
       errors.push('Invalid date of birth');
     }
   }
-  
+
   if (gender !== undefined && !isValidGender(gender)) {
     errors.push('Gender must be either MALE or FEMALE');
   }
-  
+
   if (locationCity !== undefined && locationCity.length > 100) {
     errors.push('Location city must be less than 100 characters');
   }
-  
+
   if (locationCountry !== undefined && locationCountry.length > 100) {
     errors.push('Location country must be less than 100 characters');
   }
-  
+
   if (timezone !== undefined && timezone.length > 50) {
     errors.push('Timezone must be less than 50 characters');
   }
-  
+
   if (errors.length > 0) {
     return next(new ApiError(400, 'Validation failed', ErrorCodes.VALIDATION_ERROR, { errors }));
   }
-  
+
   next();
 }
 
@@ -292,44 +301,44 @@ function validateProfileUpdate(req, res, next) {
 function validateChildCreation(req, res, next) {
   const { firstName, lastName, email, phone, dateOfBirth, gender } = req.body;
   const errors = [];
-  
+
   if (!firstName || !isValidName(firstName)) {
     errors.push('Valid first name is required (2-50 characters)');
   }
-  
+
   if (!lastName || !isValidName(lastName)) {
     errors.push('Valid last name is required (2-50 characters)');
   }
-  
+
   if (email && !isValidEmail(email)) {
     errors.push('Invalid email format');
   }
-  
+
   if (phone && !isValidPhone(phone)) {
     errors.push('Invalid phone number format');
   }
-  
+
   if (dateOfBirth) {
     const birthDate = new Date(dateOfBirth);
     if (isNaN(birthDate.getTime()) || birthDate > new Date()) {
       errors.push('Invalid date of birth');
     }
-    
+
     // Check if child is not too old (e.g., under 18)
     const age = Math.floor((new Date() - birthDate) / (365.25 * 24 * 60 * 60 * 1000));
     if (age >= 18) {
       errors.push('Child must be under 18 years old');
     }
   }
-  
+
   if (gender && !isValidGender(gender)) {
     errors.push('Gender must be either MALE or FEMALE');
   }
-  
+
   if (errors.length > 0) {
     return next(new ApiError(400, 'Validation failed', ErrorCodes.VALIDATION_ERROR, { errors }));
   }
-  
+
   next();
 }
 
@@ -337,42 +346,42 @@ function validateChildCreation(req, res, next) {
  * User settings validation middleware
  */
 function validateUserSettings(req, res, next) {
-  const { 
-    prayerReminders, 
-    communityNotifications, 
-    systemNotifications, 
-    pushNotifications, 
-    emailNotifications, 
-    reminderMinutesBefore 
+  const {
+    prayerReminders,
+    communityNotifications,
+    systemNotifications,
+    pushNotifications,
+    emailNotifications,
+    reminderMinutesBefore
   } = req.body;
   const errors = [];
-  
+
   // All boolean fields
   const booleanFields = [
-    'prayerReminders', 
-    'communityNotifications', 
-    'systemNotifications', 
-    'pushNotifications', 
+    'prayerReminders',
+    'communityNotifications',
+    'systemNotifications',
+    'pushNotifications',
     'emailNotifications'
   ];
-  
+
   booleanFields.forEach(field => {
     if (req.body[field] !== undefined && typeof req.body[field] !== 'boolean') {
       errors.push(`${field} must be a boolean value`);
     }
   });
-  
+
   if (reminderMinutesBefore !== undefined) {
     const minutes = parseInt(reminderMinutesBefore);
     if (isNaN(minutes) || minutes < 0 || minutes > 60) {
       errors.push('Reminder minutes before must be a number between 0 and 60');
     }
   }
-  
+
   if (errors.length > 0) {
     return next(new ApiError(400, 'Validation failed', ErrorCodes.VALIDATION_ERROR, { errors }));
   }
-  
+
   next();
 }
 
@@ -382,29 +391,29 @@ function validateUserSettings(req, res, next) {
 function validateSearch(req, res, next) {
   const { q: query, page, limit } = req.query;
   const errors = [];
-  
+
   if (!query || query.trim().length < 2) {
     errors.push('Search query must be at least 2 characters');
   }
-  
+
   if (page !== undefined) {
     const pageNum = parseInt(page);
     if (isNaN(pageNum) || pageNum < 1) {
       errors.push('Page must be a positive number');
     }
   }
-  
+
   if (limit !== undefined) {
     const limitNum = parseInt(limit);
     if (isNaN(limitNum) || limitNum < 1 || limitNum > 100) {
       errors.push('Limit must be a number between 1 and 100');
     }
   }
-  
+
   if (errors.length > 0) {
     return next(new ApiError(400, 'Validation failed', ErrorCodes.VALIDATION_ERROR, { errors }));
   }
-  
+
   next();
 }
 
@@ -414,31 +423,31 @@ function validateSearch(req, res, next) {
 function validatePrayerLog(req, res, next) {
   const { prayerName, prayerDate, prayerTime } = req.body;
   const errors = [];
-  
+
   const validPrayerNames = ['FAJR', 'DHUHR', 'ASR', 'MAGHRIB', 'ISHA'];
-  
+
   if (!prayerName) {
     errors.push('Prayer name is required');
   } else if (!validPrayerNames.includes(prayerName)) {
     errors.push('Invalid prayer name');
   }
-  
+
   if (!prayerDate) {
     errors.push('Prayer date is required');
   } else if (isNaN(Date.parse(prayerDate))) {
     errors.push('Invalid prayer date format');
   }
-  
+
   if (!prayerTime) {
     errors.push('Prayer time is required');
   } else if (isNaN(Date.parse(prayerTime))) {
     errors.push('Invalid prayer time format');
   }
-  
+
   if (errors.length > 0) {
     return next(new ApiError(400, 'Validation failed', ErrorCodes.VALIDATION_ERROR, { errors }));
   }
-  
+
   next();
 }
 
@@ -448,23 +457,23 @@ function validatePrayerLog(req, res, next) {
 function validateLocation(req, res, next) {
   const { latitude, longitude } = req.body;
   const errors = [];
-  
+
   if (latitude === undefined || latitude === null) {
     errors.push('Latitude is required');
   } else if (typeof latitude !== 'number' || latitude < -90 || latitude > 90) {
     errors.push('Latitude must be a number between -90 and 90');
   }
-  
+
   if (longitude === undefined || longitude === null) {
     errors.push('Longitude is required');
   } else if (typeof longitude !== 'number' || longitude < -180 || longitude > 180) {
     errors.push('Longitude must be a number between -180 and 180');
   }
-  
+
   if (errors.length > 0) {
     return next(new ApiError(400, 'Validation failed', ErrorCodes.VALIDATION_ERROR, { errors }));
   }
-  
+
   next();
 }
 
@@ -475,7 +484,7 @@ function sanitizeInput(input) {
   if (typeof input !== 'string') {
     return input;
   }
-  
+
   return input
     .trim()
     .replace(/[<>"'&]/g, '') // Remove potentially harmful characters
@@ -489,9 +498,9 @@ function sanitizeObject(obj) {
   if (typeof obj !== 'object' || obj === null) {
     return obj;
   }
-  
+
   const sanitized = {};
-  
+
   for (const [key, value] of Object.entries(obj)) {
     if (typeof value === 'string') {
       sanitized[key] = sanitizeInput(value);
@@ -501,7 +510,7 @@ function sanitizeObject(obj) {
       sanitized[key] = value;
     }
   }
-  
+
   return sanitized;
 }
 
@@ -512,15 +521,15 @@ function sanitizeInputs(req, res, next) {
   if (req.body) {
     req.body = sanitizeObject(req.body);
   }
-  
+
   if (req.query) {
     req.query = sanitizeObject(req.query);
   }
-  
+
   if (req.params) {
     req.params = sanitizeObject(req.params);
   }
-  
+
   next();
 }
 
@@ -735,7 +744,7 @@ module.exports = {
   isValidName,
   isValidAccountType,
   isValidGender,
-  
+
   // Middleware validators
   validateRegistration,
   validateLogin,
@@ -757,7 +766,7 @@ module.exports = {
   validatePayment,
   validateGoogleAuth,
   validateAppleAuth,
-  
+
   // Sanitization
   sanitizeInput,
   sanitizeObject,

@@ -7,7 +7,6 @@ const { redisUtils, cacheKeys } = require('../config/redis');
 const { ApiError } = require('../utils/apiError');
 const emailService = require('./emailService');
 const firebaseService = require('../config/firebase');
-const { profile } = require('console');
 
 const prisma = getPrismaClient();
 

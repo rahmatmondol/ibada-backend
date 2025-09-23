@@ -6,7 +6,7 @@ const config = require('../config/environment');
 const { redisUtils, cacheKeys } = require('../config/redis');
 const { ApiError } = require('../utils/apiError');
 const emailService = require('../services/emailService');
-const { profile } = require('console');
+const authService = require('../services/authService');
 
 const prisma = getPrismaClient();
 
@@ -36,11 +36,11 @@ class AuthService {
     const accessToken = jwt.sign(payload, config.jwt.secret, {
       expiresIn: config.jwt.expiresIn
     });
-    
+
     const refreshToken = jwt.sign(payload, config.jwt.refreshSecret, {
       expiresIn: config.jwt.refreshExpiresIn
     });
-    
+
     return {
       accessToken,
       refreshToken,
@@ -62,7 +62,7 @@ class AuthService {
   async storeUserSession(userId, refreshToken, deviceInfo, ipAddress) {
     const expiresAt = new Date();
     expiresAt.setDate(expiresAt.getDate() + 7); // 7 days
-    
+
     await prisma.userSession.create({
       data: {
         userId,
@@ -75,114 +75,21 @@ class AuthService {
   }
 
   /**
-   * Register new user
-   */
-  async register(userData, ipAddress) {
-    const { email, phone, password, firstName, lastName, accountType, dateOfBirth, gender, parentId } = userData;
-    
-    // Validate required fields
-    if (!email && !phone) {
-      throw new ApiError(400, 'Either email or phone is required');
+  * Register a new user
+  */
+  async register(req, res, next) {
+    try {
+      const userData = req.body;
+      const result = await authService.register(userData, req.ip);
+
+      res.status(201).json({
+        success: true,
+        message: 'Registration successful. Please verify your account.',
+        data: result
+      });
+    } catch (error) {
+      next(error);
     }
-    
-    if (!password || !firstName || !lastName) {
-      throw new ApiError(400, 'Password, first name, and last name are required');
-    }
-    
-    // Check if user already exists
-    const existingUser = await prisma.user.findFirst({
-      where: {
-        OR: [
-          email ? { email } : {},
-          phone ? { phone } : {}
-        ].filter(condition => Object.keys(condition).length > 0)
-      }
-    });
-    
-    if (existingUser) {
-      if (existingUser.email === email) {
-        throw new ApiError(409, 'Email already exists');
-      }
-      if (existingUser.phone === phone) {
-        throw new ApiError(409, 'Phone number already exists');
-      }
-    }
-    
-    // Hash password
-    const passwordHash = await this.hashPassword(password);
-    
-    // Create user
-    const user = await prisma.user.create({
-      data: {
-        email,
-        phone,
-        passwordHash,
-        firstName,
-        lastName,
-        accountType: accountType || 'INDIVIDUAL',
-        dateOfBirth: dateOfBirth ? new Date(dateOfBirth) : null,
-        gender: gender || 'MALE',
-        parentId
-      }
-    });
-    
-    // Generate tokens
-    const payload = {
-      userId: user.id,
-      email: user.email,
-      phone: user.phone,
-      firstName: user.firstName,
-      lastName: user.lastName,
-      accountType: user.accountType,
-      isVerified: user.isVerified
-    };
-    
-    const tokens = this.generateTokens(payload);
-    
-    // Store session
-    await this.storeUserSession(user.id, tokens.refreshToken, null, ipAddress);
-    
-    // Send verification OTP if email is provided
-    if (user.email && config.features.enableEmailVerification) {
-      await this.sendVerificationOTP(user.id);
-    }
-    
-    // Cache user data
-    await redisUtils.set(
-      cacheKeys.user(user.id),
-      {
-        id: user.id,
-        email: user.email,
-        phone: user.phone,
-        firstName: user.firstName,
-        lastName: user.lastName,
-        accountType: user.accountType,
-        isVerified: user.isVerified
-      },
-      3600 // 1 hour
-    );
-    
-    console.log('[AUTH] User registered', user.id, {
-      email: user.email,
-      phone: user.phone,
-      accountType: user.accountType
-    });
-    
-    return {
-      user: {
-        id: user.id,
-        email: user.email,
-        phone: user.phone,
-        firstName: user.firstName,
-        lastName: user.lastName,
-        accountType: user.accountType,
-        isVerified: user.isVerified,
-        createdAt: user.createdAt,
-        profilePicture: user.profilePicture
-      },
-      tokens,
-      requiresVerification: !user.isVerified
-    };
   }
 
   /**
@@ -190,11 +97,11 @@ class AuthService {
    */
   async login(loginData, ipAddress) {
     const { email, password, deviceInfo } = loginData;
-    
+
     if (!email || !password) {
       throw new ApiError(400, 'Email and password are required');
     }
-    
+
     // Find user by email or phone
     const user = await prisma.user.findFirst({
       where: {
@@ -205,17 +112,17 @@ class AuthService {
         isActive: true
       }
     });
-    
+
     if (!user) {
       throw new ApiError(401, 'Invalid credentials');
     }
-    
+
     // Verify password
     const isPasswordValid = await this.verifyPassword(password, user.passwordHash);
     if (!isPasswordValid) {
       throw new ApiError(401, 'Invalid credentials');
     }
-    
+
     // Generate tokens
     const payload = {
       userId: user.id,
@@ -226,12 +133,12 @@ class AuthService {
       accountType: user.accountType,
       isVerified: user.isVerified
     };
-    
+
     const tokens = this.generateTokens(payload);
-    
+
     // Store session
     await this.storeUserSession(user.id, tokens.refreshToken, deviceInfo, ipAddress);
-    
+
     // Cache user data
     await redisUtils.set(
       cacheKeys.user(user.id),
@@ -246,12 +153,12 @@ class AuthService {
       },
       3600 // 1 hour
     );
-    
+
     console.log('[AUTH] User logged in', user.id, {
       accountType: user.accountType,
       isVerified: user.isVerified
     });
-    
+
     return {
       user: {
         id: user.id,
@@ -276,7 +183,7 @@ class AuthService {
     try {
       // Verify refresh token
       const decoded = jwt.verify(refreshToken, config.jwt.refreshSecret);
-      
+
       // Find session
       const session = await prisma.userSession.findFirst({
         where: {
@@ -289,11 +196,11 @@ class AuthService {
           user: true
         }
       });
-      
+
       if (!session) {
         throw new ApiError(401, 'Invalid refresh token');
       }
-      
+
       // Generate new tokens
       const payload = {
         userId: session.user.id,
@@ -304,17 +211,17 @@ class AuthService {
         accountType: session.user.accountType,
         isVerified: session.user.isVerified
       };
-      
+
       const tokens = this.generateTokens(payload);
-      
+
       // Update session with new refresh token
       await prisma.userSession.update({
         where: { id: session.id },
         data: { refreshToken: tokens.refreshToken }
       });
-      
+
       console.log('[AUTH] Token refreshed', session.user.id);
-      
+
       return tokens;
     } catch (error) {
       if (error instanceof jwt.JsonWebTokenError) {
@@ -338,7 +245,7 @@ class AuthService {
           }
         });
       }
-      
+
       // Blacklist access token
       if (accessToken) {
         const decoded = jwt.decode(accessToken);
@@ -347,10 +254,10 @@ class AuthService {
           await redisUtils.set(cacheKeys.blacklist(accessToken), 'true', expiresIn);
         }
       }
-      
+
       // Clear user cache
       await redisUtils.delete(cacheKeys.user(userId));
-      
+
       console.log('[AUTH] User logged out', userId);
     } catch (error) {
       console.error('[ERROR] Logout failed:', error);
@@ -366,20 +273,20 @@ class AuthService {
       const user = await prisma.user.findUnique({
         where: { id: userId }
       });
-      
+
       if (!user) {
         throw new ApiError(404, 'User not found');
       }
-      
+
       if (user.isVerified) {
         throw new ApiError(400, 'User is already verified');
       }
-      
+
       // Generate OTP
       const otpCode = this.generateOTP();
       const expiresAt = new Date();
       expiresAt.setMinutes(expiresAt.getMinutes() + 10); // 10 minutes
-      
+
       // Store OTP
       await prisma.otpVerification.create({
         data: {
@@ -389,12 +296,12 @@ class AuthService {
           expiresAt
         }
       });
-      
+
       // Send OTP via email
       if (user.email) {
         await emailService.sendVerificationOTP(user.email, otpCode, user.firstName);
       }
-      
+
       console.log('[AUTH] Verification OTP sent', userId, { method: user.email ? 'email' : 'phone' });
     } catch (error) {
       console.error('[ERROR] Send verification OTP failed:', error);
@@ -418,28 +325,28 @@ class AuthService {
           }
         }
       });
-      
+
       if (!otp) {
         throw new ApiError(400, 'Invalid or expired OTP');
       }
-      
+
       // Mark OTP as used
       await prisma.otpVerification.update({
         where: { id: otp.id },
         data: { isUsed: true }
       });
-      
+
       // If registration OTP, mark user as verified
       if (otpType === 'REGISTRATION') {
         await prisma.user.update({
           where: { id: userId },
           data: { isVerified: true }
         });
-        
+
         // Clear user cache to refresh verification status
         await redisUtils.delete(cacheKeys.user(userId));
       }
-      
+
       console.log('[AUTH] OTP verified', userId, { otpType });
     } catch (error) {
       console.error('[ERROR] OTP verification failed:', error);
@@ -456,7 +363,7 @@ class AuthService {
     if (cachedUser) {
       return cachedUser;
     }
-    
+
     // Get from database
     const user = await prisma.user.findUnique({
       where: { id: userId },
@@ -473,14 +380,14 @@ class AuthService {
         updatedAt: true
       }
     });
-    
+
     if (!user) {
       throw new ApiError(404, 'User not found');
     }
-    
+
     // Cache user data
     await redisUtils.set(cacheKeys.user(userId), user, 3600);
-    
+
     return user;
   }
 
@@ -589,12 +496,12 @@ class AuthService {
       // Check Redis for additional security
       const cacheKey = `password_reset:${user.id}`;
       const cachedData = await redisUtils.get(cacheKey);
-      
+
       if (cachedData) {
         if (cachedData.attempts >= 3) {
           throw new ApiError(429, 'Too many failed attempts. Please request a new password reset.');
         }
-        
+
         if (cachedData.otpCode !== otpCode) {
           // Increment failed attempts
           await redisUtils.setWithExpiry(cacheKey, {
@@ -607,12 +514,12 @@ class AuthService {
 
       // Generate a temporary JWT token for password reset (valid for 15 minutes)
       const resetToken = jwt.sign(
-        { 
-          userId: user.id, 
+        {
+          userId: user.id,
           type: 'password_reset',
-          otpId: otpRecord.id 
-        }, 
-        config.jwt.secret, 
+          otpId: otpRecord.id
+        },
+        config.jwt.secret,
         { expiresIn: '15m' }
       );
 
@@ -729,13 +636,13 @@ class AuthService {
     try {
       // Verify Firebase ID token
       const decodedToken = await firebaseService.verifyIdToken(idToken);
-      
+
       if (!decodedToken) {
         throw new ApiError(401, 'Invalid Google token');
       }
 
       const { uid, email, name, picture, email_verified } = decodedToken;
-      
+
       if (!email) {
         throw new ApiError(400, 'Email is required for Google authentication');
       }
@@ -762,7 +669,7 @@ class AuthService {
         const nameParts = name ? name.split(' ') : ['', ''];
         const firstName = nameParts[0] || 'User';
         const lastName = nameParts.slice(1).join(' ') || '';
-        
+
         user = await prisma.user.create({
           data: {
             email,
@@ -854,20 +761,19 @@ class AuthService {
     }
   }
 
-  // Controller methods for HTTP request handling
   /**
    * Controller method for requesting password reset
    */
   async requestPasswordResetController(req, res, next) {
     try {
       const { email } = req.body;
-      
+
       if (!email) {
         throw new ApiError(400, 'Email is required');
       }
 
       await this.requestPasswordReset(email);
-      
+
       res.json({
         success: true,
         message: 'If an account with this email exists, a password reset OTP has been sent.'
@@ -883,13 +789,13 @@ class AuthService {
   async resetPasswordOTPVerifyController(req, res, next) {
     try {
       const { identifier, otpCode } = req.body;
-      
+
       if (!identifier || !otpCode) {
         throw new ApiError(400, 'Identifier and OTP code are required');
       }
 
       const result = await this.resetPasswordOTPVerify(identifier, otpCode);
-      
+
       res.json({
         success: true,
         message: 'OTP verified successfully. Use the token to reset your password.',
@@ -909,13 +815,13 @@ class AuthService {
   async resetPasswordController(req, res, next) {
     try {
       const { resetToken, newPassword } = req.body;
-      
+
       if (!resetToken || !newPassword) {
         throw new ApiError(400, 'Reset token and new password are required');
       }
 
       await this.resetPassword(resetToken, newPassword);
-      
+
       res.json({
         success: true,
         message: 'Password reset successfully. Please login with your new password.'
@@ -931,7 +837,7 @@ class AuthService {
   async googleAuth(req, res, next) {
     try {
       const { idToken, deviceInfo } = req.body;
-      
+
       if (!idToken) {
         throw new ApiError(400, 'Google ID token is required');
       }
@@ -954,7 +860,7 @@ class AuthService {
   async appleAuth(req, res, next) {
     try {
       const { identityToken, deviceInfo } = req.body;
-      
+
       if (!identityToken) {
         throw new ApiError(400, 'Apple identity token is required');
       }
@@ -972,11 +878,4 @@ class AuthService {
   }
 }
 
-const authServiceInstance = new AuthService();
-
-// Bind controller methods to ensure 'this' context is preserved
-authServiceInstance.requestPasswordResetController = authServiceInstance.requestPasswordResetController.bind(authServiceInstance);
-authServiceInstance.resetPasswordOTPVerifyController = authServiceInstance.resetPasswordOTPVerifyController.bind(authServiceInstance);
-authServiceInstance.resetPasswordController = authServiceInstance.resetPasswordController.bind(authServiceInstance);
-
-module.exports = authServiceInstance;
+module.exports = new AuthService();
