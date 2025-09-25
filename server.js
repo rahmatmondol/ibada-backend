@@ -3,6 +3,8 @@ const cors = require('cors');
 const helmet = require('helmet');
 const compression = require('compression');
 const rateLimit = require('express-rate-limit');
+const { createServer } = require('http');
+const { Server } = require('socket.io');
 require('dotenv').config();
 
 // Import configurations
@@ -20,9 +22,26 @@ const islamicToolsRoutes = require('./routes/islamicToolsRoutes');
 const communityRoutes = require('./routes/communityRoutes');
 const preferencesRoutes = require('./routes/preferencesRoutes');
 const subscriptionRoutes = require('./routes/subscriptionRoutes');
+const aiChatRoutes = require('./routes/aiChatRoutes');
+
+// Import Socket.IO handlers
+const AIChatSocket = require('./sockets/aiChatSocket');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
+
+// Create HTTP server and Socket.IO server
+const httpServer = createServer(app);
+const io = new Server(httpServer, {
+  cors: {
+    origin: process.env.CORS_ORIGIN?.split(',') || ['http://localhost:3000'],
+    methods: ['GET', 'POST'],
+    credentials: true
+  },
+  transports: ['websocket', 'polling'],
+  pingTimeout: 60000,
+  pingInterval: 25000
+});
 
 // Trust proxy configuration for rate limiting behind nginx
 app.set('trust proxy', 1);
@@ -103,6 +122,7 @@ app.use(`/api/${apiVersion}/islamic-tools`, islamicToolsRoutes);
 app.use(`/api/${apiVersion}/community`, communityRoutes);
 app.use(`/api/${apiVersion}/preferences`, preferencesRoutes);
 app.use(`/api/${apiVersion}/subscriptions`, subscriptionRoutes);
+app.use(`/api/${apiVersion}/ai-chat`, aiChatRoutes);
 
 // Welcome route
 app.get('/', (req, res) => {
@@ -158,12 +178,17 @@ async function startServer() {
     await connectRedis();
     console.log('[INFO] ✅ Redis connected successfully');
 
-    // Start HTTP server
-    app.listen(PORT, () => {
+    // Initialize Socket.IO handlers
+    const aiChatSocket = new AIChatSocket(io);
+    console.log('[INFO] ✅ Socket.IO AI Chat handlers initialized');
+
+    // Start HTTP server with Socket.IO
+    httpServer.listen(PORT, () => {
       console.log('[INFO] 🚀 Ibadah API Server running on port', PORT);
       console.log('[INFO] 📖 Environment:', process.env.NODE_ENV || 'development');
       console.log('[INFO] 🔗 Health check: http://localhost:' + PORT + '/health');
       console.log('[INFO] 📚 API Documentation: http://localhost:' + PORT + '/api/' + apiVersion + '/docs');
+      console.log('[INFO] 🔌 Socket.IO server ready for AI Chat connections');
     });
   } catch (error) {
     console.error('[ERROR] Failed to start server:', error);

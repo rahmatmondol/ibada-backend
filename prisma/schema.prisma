@@ -52,6 +52,9 @@ model User {
   reminderPreferences ReminderPreferences?
   subscriptions   UserSubscription[]
   paymentTransactions PaymentTransaction[]
+  conversations   Conversation[]
+  messages        Message[]
+  feedback        Feedback[]
   parent          User?     @relation("UserParent", fields: [parentId], references: [id])
   children        User[]    @relation("UserParent")
 
@@ -438,4 +441,65 @@ model PaymentTransaction {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@map("payment_transactions")
+}
+
+// AI Chat Conversation model
+model Conversation {
+  id              String    @id @default(cuid())
+  userId          String    @map("user_id")
+  title           String
+  category        String    @default("GENERAL") // 'SALAH', 'QURAN', 'HADITH', 'FIQH', 'GENERAL', etc.
+  isActive        Boolean   @default(true) @map("is_active")
+  messageCount    Int       @default(0) @map("message_count")
+  lastMessageAt   DateTime? @map("last_message_at")
+  metadata        String?   @map("metadata") // JSON as string for language, userLocation, deviceType
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  messages Message[]
+
+  @@map("conversations")
+}
+
+// AI Chat Message model
+model Message {
+  id             String    @id @default(cuid())
+  conversationId String    @map("conversation_id")
+  userId         String    @map("user_id")
+  content        String
+  messageType    String    @default("TEXT") @map("message_type") // 'TEXT', 'IMAGE', 'AUDIO'
+  isFromUser     Boolean   @map("is_from_user")
+  aiModel        String?   @map("ai_model") // 'gemini-pro', 'gemini-pro-vision', etc.
+  sources        String?   @map("sources") // JSON as string for Quran/Hadith references
+  metadata       String?   @map("metadata") // JSON as string for language, confidence, processingTime, tokens
+  isEdited       Boolean   @default(false) @map("is_edited")
+  editHistory    String?   @map("edit_history") // JSON as string
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  feedback     Feedback[]
+
+  @@map("messages")
+}
+
+// AI Chat Feedback model
+model Feedback {
+  id             String   @id @default(cuid())
+  userId         String   @map("user_id")
+  messageId      String   @map("message_id")
+  conversationId String   @map("conversation_id")
+  rating         Int?     @map("rating") // 1-5 scale
+  feedbackType   String   @map("feedback_type") // 'HELPFUL', 'NOT_HELPFUL', 'INAPPROPRIATE', 'INACCURATE'
+  comment        String?  @map("comment")
+  categories     String?  @map("categories") // JSON as string array
+  isResolved     Boolean  @default(false) @map("is_resolved")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@map("feedback")
 }
