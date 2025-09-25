@@ -56,3 +56,4 @@ pnpm-lock.yaml
 uploads
 prisma
 ecosystem.config.js
+.gitignore
