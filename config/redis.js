@@ -205,6 +205,9 @@ const cacheKeys = {
   rateLimit: (ip, endpoint) => `rate_limit:${ip}:${endpoint}`,
   prayerTimes: (userId, date) => `prayer_times:${userId}:${date}`,
   blacklist: (token) => `blacklist:${token}`,
+  amolCategories: () => `amol:categories`,
+  amols: (filters) => `amols:${JSON.stringify(filters)}`,
+  userAmols: (userId) => `user_amols:${userId}`,
 };
 
 /**

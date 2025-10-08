@@ -78,15 +78,15 @@ function logError(error, req) {
     stack: error.stack,
     statusCode: error.statusCode,
     code: error.code,
-    method: req.method,
-    url: req.originalUrl,
-    ip: req.ip,
-    userAgent: req.get('User-Agent'),
-    userId: req.user?.id,
-    correlationId: req.correlationId,
-    body: config.server.isDevelopment ? req.body : undefined,
-    query: config.server.isDevelopment ? req.query : undefined,
-    params: config.server.isDevelopment ? req.params : undefined
+    method: req?.method,
+    url: req?.originalUrl,
+    ip: req?.ip,
+    userAgent: req?.get ? req.get('User-Agent') : req?.headers?.['user-agent'],
+    userId: req?.user?.id,
+    correlationId: req?.correlationId,
+    body: config.server.isDevelopment ? req?.body : undefined,
+    query: config.server.isDevelopment ? req?.query : undefined,
+    params: config.server.isDevelopment ? req?.params : undefined
   };
 
   if (error.statusCode && error.statusCode < 500) {
@@ -107,9 +107,9 @@ function sendErrorResponse(error, req, res) {
       message: error.message,
       code: error.code || 'INTERNAL_ERROR',
       timestamp: new Date().toISOString(),
-      path: req.originalUrl,
-      method: req.method,
-      correlationId: req.correlationId
+      path: req?.originalUrl,
+      method: req?.method,
+      correlationId: req?.correlationId
     }
   };
 

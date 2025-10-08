@@ -6,19 +6,19 @@ const { ApiError } = require('../utils/apiError');
  */
 function validateRequest(req, res, next) {
   const errors = validationResult(req);
-  
+
   if (!errors.isEmpty()) {
     const errorMessages = errors.array().map(error => ({
       field: error.path || error.param,
       message: error.msg,
       value: error.value
     }));
-    
+
     return next(new ApiError(400, 'Validation failed', 'VALIDATION_ERROR', {
       errors: errorMessages
     }));
   }
-  
+
   next();
 }
 
@@ -28,73 +28,73 @@ function validateRequest(req, res, next) {
 function contentFilter(req, res, next) {
   const { content, initialMessage } = req.body;
   const messageToCheck = content || initialMessage;
-  
+
   if (!messageToCheck) {
     return next();
   }
-  
+
   // Inappropriate content patterns
   const inappropriatePatterns = [
     // Hate speech and discrimination
     /\b(hate|hatred|racist|racism|sexist|sexism|homophobic|transphobic)\b/i,
-    
+
     // Violence and extremism
     /\b(violence|violent|kill|murder|bomb|terrorist|terrorism|extremist|jihad(?!.*peace))\b/i,
-    
+
     // Inappropriate sexual content
     /\b(porn|pornography|sexual|nude|naked|sex)\b/i,
-    
+
     // Profanity (basic filter)
     /\b(fuck|shit|damn|hell|bitch|asshole|bastard)\b/i,
-    
+
     // Anti-Islamic content
     /\b(anti-islam|islamophobic|false prophet|fake religion)\b/i,
-    
+
     // Spam patterns
     /(.)\1{10,}/, // Repeated characters
     /\b(buy now|click here|free money|get rich|lottery|casino|gambling)\b/i,
-    
+
     // Personal information patterns
     /\b\d{3}-\d{2}-\d{4}\b/, // SSN pattern
     /\b\d{4}\s?\d{4}\s?\d{4}\s?\d{4}\b/, // Credit card pattern
     /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Z|a-z]{2,}\b/, // Email pattern
     /\b\d{3}-\d{3}-\d{4}\b/ // Phone number pattern
   ];
-  
+
   // Check for inappropriate content
   for (const pattern of inappropriatePatterns) {
     if (pattern.test(messageToCheck)) {
       return next(new ApiError(400, 'Message contains inappropriate content. Please ensure your message is respectful and appropriate for Islamic guidance.', 'CONTENT_FILTER_VIOLATION'));
     }
   }
-  
+
   // Check message length
   if (messageToCheck.length > 2000) {
     return next(new ApiError(400, 'Message is too long. Please keep your message under 2000 characters.', 'MESSAGE_TOO_LONG'));
   }
-  
+
   // Check for excessive capitalization (potential spam)
   const uppercaseRatio = (messageToCheck.match(/[A-Z]/g) || []).length / messageToCheck.length;
   if (uppercaseRatio > 0.7 && messageToCheck.length > 20) {
     return next(new ApiError(400, 'Please avoid excessive use of capital letters.', 'EXCESSIVE_CAPS'));
   }
-  
+
   // Check for repeated words (potential spam)
   const words = messageToCheck.toLowerCase().split(/\s+/);
   const wordCount = {};
   let maxRepeats = 0;
-  
+
   words.forEach(word => {
     if (word.length > 3) { // Only check words longer than 3 characters
       wordCount[word] = (wordCount[word] || 0) + 1;
       maxRepeats = Math.max(maxRepeats, wordCount[word]);
     }
   });
-  
+
   if (maxRepeats > 5) {
     return next(new ApiError(400, 'Please avoid excessive repetition of words.', 'EXCESSIVE_REPETITION'));
   }
-  
+
   next();
 }
 
@@ -104,23 +104,23 @@ function contentFilter(req, res, next) {
 function islamicContentValidator(req, res, next) {
   const { content, initialMessage, category } = req.body;
   const messageToCheck = content || initialMessage;
-  
+
   if (!messageToCheck) {
     return next();
   }
-  
+
   // Patterns that might indicate non-Islamic or inappropriate religious content
   const nonIslamicPatterns = [
     // Other religious content that might be inappropriate in Islamic context
     /\b(christian|christianity|jesus christ|bible|church|hindu|hinduism|buddhist|buddhism)\b/i,
-    
+
     // Controversial Islamic topics that require careful handling
     /\b(shia|sunni|sect|sectarian|takfir|bid'ah|shirk)\b/i,
-    
+
     // Political or controversial topics
     /\b(politics|political|government|election|democracy|dictatorship)\b/i
   ];
-  
+
   // Check for potentially problematic content
   for (const pattern of nonIslamicPatterns) {
     if (pattern.test(messageToCheck)) {
@@ -130,7 +130,7 @@ function islamicContentValidator(req, res, next) {
       break;
     }
   }
-  
+
   // Validate category-specific content
   if (category) {
     const categoryValidation = validateCategoryContent(messageToCheck, category);
@@ -138,7 +138,7 @@ function islamicContentValidator(req, res, next) {
       return next(new ApiError(400, categoryValidation.message, 'CATEGORY_MISMATCH'));
     }
   }
-  
+
   next();
 }
 
@@ -154,7 +154,7 @@ function validateCategoryContent(message, category) {
     ISLAMIC_HISTORY: /\b(history|historical|companion|sahaba|caliphate|battle)\b/i,
     DAWA: /\b(dawa|dawah|invitation|convert|revert|islam|muslim|guidance)\b/i
   };
-  
+
   // For specific categories, check if content is somewhat related
   if (category !== 'GENERAL' && category !== 'PERSONAL_GUIDANCE') {
     const pattern = categoryPatterns[category];
@@ -166,7 +166,7 @@ function validateCategoryContent(message, category) {
       };
     }
   }
-  
+
   return { isValid: true };
 }
 
@@ -175,14 +175,14 @@ function validateCategoryContent(message, category) {
  */
 function validateChatRateLimit(req, res, next) {
   const userId = req.user?.id;
-  
+
   if (!userId) {
     return next(new ApiError(401, 'Authentication required', 'AUTH_REQUIRED'));
   }
-  
+
   // This would typically integrate with Redis for distributed rate limiting
   // For now, we'll rely on the express-rate-limit middleware in routes
-  
+
   next();
 }
 
@@ -192,7 +192,7 @@ function validateChatRateLimit(req, res, next) {
 function sanitizeInput(req, res, next) {
   const sanitizeString = (str) => {
     if (typeof str !== 'string') return str;
-    
+
     // Remove potentially dangerous HTML tags and scripts
     return str
       .replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, '')
@@ -203,10 +203,10 @@ function sanitizeInput(req, res, next) {
       .replace(/on\w+\s*=/gi, '')
       .trim();
   };
-  
+
   const sanitizeObject = (obj) => {
     if (typeof obj !== 'object' || obj === null) return obj;
-    
+
     const sanitized = {};
     for (const [key, value] of Object.entries(obj)) {
       if (typeof value === 'string') {
@@ -219,17 +219,17 @@ function sanitizeInput(req, res, next) {
     }
     return sanitized;
   };
-  
+
   // Sanitize request body
   if (req.body) {
     req.body = sanitizeObject(req.body);
   }
-  
+
   // Sanitize query parameters
   if (req.query) {
     req.query = sanitizeObject(req.query);
   }
-  
+
   next();
 }
 
@@ -239,21 +239,21 @@ function sanitizeInput(req, res, next) {
 function validateConversationAccess(req, res, next) {
   const { conversationId } = req.params;
   const userId = req.user?.id;
-  
+
   if (!userId) {
     return next(new ApiError(401, 'Authentication required', 'AUTH_REQUIRED'));
   }
-  
+
   if (!conversationId) {
     return next(new ApiError(400, 'Conversation ID is required', 'MISSING_CONVERSATION_ID'));
   }
-  
+
   // UUID validation
   const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
   if (!uuidRegex.test(conversationId)) {
     return next(new ApiError(400, 'Invalid conversation ID format', 'INVALID_CONVERSATION_ID'));
   }
-  
+
   next();
 }
 
@@ -263,22 +263,22 @@ function validateConversationAccess(req, res, next) {
 function validateAIMessageContent(req, res, next) {
   const { content, initialMessage } = req.body;
   const messageToCheck = content || initialMessage;
-  
+
   if (!messageToCheck) {
     return next(new ApiError(400, 'Message content is required', 'MISSING_CONTENT'));
   }
-  
+
   // Check minimum length
   if (messageToCheck.trim().length < 3) {
     return next(new ApiError(400, 'Message must be at least 3 characters long', 'MESSAGE_TOO_SHORT'));
   }
-  
+
   // Check for only special characters or numbers
   const meaningfulContentRegex = /[a-zA-Z\u0600-\u06FF]/; // Latin and Arabic letters
   if (!meaningfulContentRegex.test(messageToCheck)) {
     return next(new ApiError(400, 'Message must contain meaningful text', 'INVALID_MESSAGE_CONTENT'));
   }
-  
+
   next();
 }
 
@@ -287,24 +287,239 @@ function validateAIMessageContent(req, res, next) {
  */
 function validateFeedbackContent(req, res, next) {
   const { rating, feedbackType, comment } = req.body;
-  
+
   if (rating !== undefined) {
     if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
       return next(new ApiError(400, 'Rating must be an integer between 1 and 5', 'INVALID_RATING'));
     }
   }
-  
+
   const validFeedbackTypes = ['HELPFUL', 'NOT_HELPFUL', 'INAPPROPRIATE', 'INACCURATE', 'EXCELLENT'];
   if (!validFeedbackTypes.includes(feedbackType)) {
     return next(new ApiError(400, 'Invalid feedback type', 'INVALID_FEEDBACK_TYPE'));
   }
-  
+
   if (comment && comment.length > 1000) {
     return next(new ApiError(400, 'Comment must be less than 1000 characters', 'COMMENT_TOO_LONG'));
   }
-  
+
   next();
 }
+
+const { body, param, query } = require('express-validator');
+
+/**
+ * Validation rules for Amol creation and updates
+ */
+const validateAmol = [
+  body('title')
+    .trim()
+    .isLength({ min: 3, max: 100 })
+    .withMessage('Title must be between 3 and 100 characters'),
+
+  body('description')
+    .optional()
+    .trim()
+    .isLength({ min: 10, max: 1000 })
+    .withMessage('Description must be between 10 and 1000 characters'),
+
+  body('categoryId')
+    .trim()
+    .notEmpty()
+    .isLength({ min: 20, max: 30 })
+    .matches(/^c[a-z0-9]{24,}$/)
+    .withMessage('Category ID must be a valid CUID'),
+
+  body('targetCount')
+    .isInt({ min: 1, max: 1000000 })
+    .withMessage('Target count must be between 1 and 1,000,000'),
+
+  body('rewardPoints')
+    .isInt({ min: 1, max: 10000 })
+    .withMessage('Reward points must be between 1 and 10,000'),
+
+  body('amolType')
+    .optional()
+    .isIn(['one_time', 'daily', 'weekly', 'custom'])
+    .withMessage('Amol type must be one of: one_time, daily, weekly, custom'),
+
+  body('targetUnit')
+    .optional()
+    .isIn(['count', 'pages', 'verses', 'chapters', 'minutes', 'prayers'])
+    .withMessage('Target unit must be one of: count, pages, verses, chapters, minutes, prayers'),
+
+  body('completionType')
+    .optional()
+    .isIn(['incremental', 'daily_reset', 'time_restricted'])
+    .withMessage('Completion type must be one of: incremental, daily_reset, time_restricted'),
+
+  body('isActive')
+    .optional()
+    .isBoolean()
+    .withMessage('isActive must be a boolean'),
+
+  body('imageUrl')
+    .optional()
+    .isURL()
+    .withMessage('Image URL must be a valid URL'),
+
+  validateRequest
+];
+
+/**
+ * Validation rules for Amol category creation and updates
+ */
+const validateAmolCategory = [
+  body('name')
+    .trim()
+    .isLength({ min: 2, max: 50 })
+    .withMessage('Category name must be between 2 and 50 characters'),
+
+  body('description')
+    .optional()
+    .trim()
+    .isLength({ max: 500 })
+    .withMessage('Description must not exceed 500 characters'),
+
+  body('imageUrl')
+    .optional()
+    .isURL()
+    .withMessage('Image URL must be a valid URL'),
+
+  body('isActive')
+    .optional()
+    .isBoolean()
+    .withMessage('isActive must be a boolean'),
+
+  validateRequest
+];
+
+/**
+ * Validation rules for user Amol participation
+ */
+const validateAmolParticipation = [
+  param('id')
+    .trim()
+    .notEmpty()
+    .isLength({ min: 20, max: 30 })
+    .matches(/^c[a-z0-9]{24,}$/)
+    .withMessage('Amol ID must be a valid UUID'),
+
+  body('notes')
+    .optional()
+    .trim()
+    .isLength({ max: 500 })
+    .withMessage('Notes must not exceed 500 characters'),
+
+  validateRequest
+];
+
+/**
+ * Validation rules for Amol completion
+ */
+const validateAmolCompletion = [
+  param('id')
+    .trim()
+    .notEmpty()
+    .isLength({ min: 20, max: 30 })
+    .matches(/^c[a-z0-9]{24,}$/)
+    .withMessage('Amol ID must be a valid UUID'),
+
+  body('completedAt')
+    .optional()
+    .isISO8601()
+    .withMessage('Completed at must be a valid ISO 8601 date'),
+
+  body('notes')
+    .optional()
+    .trim()
+    .isLength({ max: 500 })
+    .withMessage('Notes must not exceed 500 characters'),
+
+  validateRequest
+];
+
+const validateAmolIncrement = [
+  param('id')
+    .trim()
+    .notEmpty()
+    .isLength({ min: 20, max: 30 })
+    .matches(/^c[a-z0-9]{24,}$/)
+    .withMessage('Amol ID must be a valid UUID'),
+
+  body('incrementValue')
+    .isInt({ min: 1, max: 10000 })
+    .withMessage('Increment value must be between 1 and 10,000'),
+
+  body('notes')
+    .optional()
+    .trim()
+    .isLength({ max: 500 })
+    .withMessage('Notes must not exceed 500 characters'),
+
+  validateRequest
+];
+
+const validateSchedule = [
+  param('userAmolId')
+    .trim()
+    .notEmpty()
+    .isLength({ min: 20, max: 30 })
+    .matches(/^c[a-z0-9]{24,}$/)
+    .withMessage('User Amol ID must be a valid CUID'),
+
+  body('reminderTime')
+    .notEmpty()
+    .matches(/^([01]?[0-9]|2[0-3]):[0-5][0-9]$/)
+    .withMessage('Reminder time must be in HH:MM format (24-hour)'),
+
+  body('reminderDays')
+    .isArray({ min: 1, max: 7 })
+    .withMessage('Reminder days must be an array with 1-7 elements'),
+
+  body('reminderDays.*')
+    .isIn(['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'])
+    .withMessage('Each reminder day must be a valid day of the week'),
+
+  body('timezone')
+    .optional()
+    .trim()
+    .isLength({ min: 1, max: 50 })
+    .withMessage('Timezone must be between 1 and 50 characters'),
+
+  body('isActive')
+    .optional()
+    .isBoolean()
+    .withMessage('isActive must be a boolean'),
+
+  validateRequest
+];
+
+/**
+ * Validation amol group creation
+ */
+const validateAmolGroup = [
+  param('amolId')
+    .trim()
+    .notEmpty()
+    .isLength({ min: 20, max: 30 })
+    .matches(/^c[a-z0-9]{24,}$/)
+    .withMessage('Amol ID must be a valid CUID'),
+
+  body('name')
+    .trim()
+    .isLength({ min: 2, max: 50 })
+    .withMessage('Group name must be between 2 and 50 characters'),
+
+  body('description')
+    .optional()
+    .trim()
+    .isLength({ max: 500 })
+    .withMessage('Description must not exceed 500 characters'),
+
+  validateRequest
+];
+
 
 module.exports = {
   validateRequest,
@@ -314,5 +529,12 @@ module.exports = {
   sanitizeInput,
   validateConversationAccess,
   validateAIMessageContent,
-  validateFeedbackContent
+  validateFeedbackContent,
+  validateAmol,
+  validateAmolCategory,
+  validateAmolParticipation,
+  validateAmolCompletion,
+  validateAmolIncrement,
+  validateSchedule,
+  validateAmolGroup
 };

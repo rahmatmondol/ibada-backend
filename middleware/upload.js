@@ -6,6 +6,7 @@ const { ApiError } = require('../utils/apiError');
 // Ensure uploads directory exists
 const uploadsDir = path.join(__dirname, '../uploads');
 const profilePicturesDir = path.join(uploadsDir, 'profile-pictures');
+const amolImagesDir = path.join(uploadsDir, 'amol-images');
 
 if (!fs.existsSync(uploadsDir)) {
   fs.mkdirSync(uploadsDir, { recursive: true });
@@ -15,17 +16,37 @@ if (!fs.existsSync(profilePicturesDir)) {
   fs.mkdirSync(profilePicturesDir, { recursive: true });
 }
 
+if (!fs.existsSync(amolImagesDir)) {
+  fs.mkdirSync(amolImagesDir, { recursive: true });
+}
+
 // Configure multer storage
 const storage = multer.diskStorage({
   destination: (req, file, cb) => {
-    cb(null, profilePicturesDir);
+    // Determine destination based on field name
+    if (file.fieldname === 'profilePicture') {
+      cb(null, profilePicturesDir);
+    } else if (file.fieldname === 'image') {
+      cb(null, amolImagesDir);
+    } else {
+      cb(null, uploadsDir);
+    }
   },
   filename: (req, file, cb) => {
-    // Generate unique filename: userId_timestamp.extension
+    // Generate unique filename: userId_timestamp.extension or amol_timestamp.extension
     const userId = req.user?.id || 'unknown';
     const timestamp = Date.now();
     const extension = path.extname(file.originalname).toLowerCase();
-    const filename = `${userId}_${timestamp}${extension}`;
+    
+    let filename;
+    if (file.fieldname === 'profilePicture') {
+      filename = `${userId}_${timestamp}${extension}`;
+    } else if (file.fieldname === 'image') {
+      filename = `amol_${timestamp}${extension}`;
+    } else {
+      filename = `${userId}_${timestamp}${extension}`;
+    }
+    
     cb(null, filename);
   }
 });
@@ -65,6 +86,12 @@ const upload = multer({
 
 // Middleware for single profile picture upload
 const uploadProfilePicture = upload.single('profilePicture');
+
+// Middleware for single Amol image upload
+const uploadAmolImage = upload.single('image');
+
+// General upload middleware
+const uploadSingle = (fieldName) => upload.single(fieldName);
 
 // Error handling middleware for multer
 const handleUploadError = (error, req, res, next) => {
@@ -111,15 +138,24 @@ const cleanupOldProfilePicture = async (userId, newFilename) => {
   }
 };
 
-// Generate profile picture URL
+// Generate image URL helper
+const generateImageUrl = (filename, type) => {
+  const baseUrl = process.env.HOST_URL || 'http://localhost:3000';
+  return `${baseUrl}/uploads/${type}-images/${filename}`;
+};
+
+// Generate profile picture URL (backward compatibility)
 const generateProfilePictureUrl = (req, filename) => {
-  const baseUrl = `${req.protocol}://${req.get('host')}`;
-  return `${baseUrl}/uploads/profile-pictures/${filename}`;
+  return generateImageUrl(req, filename, 'profile');
 };
 
 module.exports = {
+  upload,
   uploadProfilePicture,
+  uploadAmolImage,
+  uploadSingle,
   handleUploadError,
   cleanupOldProfilePicture,
-  generateProfilePictureUrl
+  generateProfilePictureUrl,
+  generateImageUrl
 };

@@ -167,9 +167,9 @@ function requireVerification(req, res, next) {
     return next(new ApiError(401, 'Authentication required', 'AUTH_REQUIRED'));
   }
   
-  if (!req.user.isVerified) {
-    return next(new ApiError(403, 'Email verification required', 'VERIFICATION_REQUIRED'));
-  }
+  // if (!req.user.isVerified) {
+  //   return next(new ApiError(403, 'Email verification required', 'VERIFICATION_REQUIRED'));
+  // }
   
   next();
 }

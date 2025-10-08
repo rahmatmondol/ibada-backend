@@ -58,6 +58,15 @@ model User {
   parent          User?     @relation("UserParent", fields: [parentId], references: [id])
   children        User[]    @relation("UserParent")
 
+  // Amol Relations
+  createdAmols    Amol[]              @relation("AmolCreator")
+  userAmols       UserAmol[]
+  createdGroups   AmolGroup[]         @relation("GroupCreator")
+  groupMemberships GroupMember[]      @relation("GroupMembership")
+  sentInvitations GroupInvitation[]   @relation("SentInvitations")
+  receivedInvitations GroupInvitation[] @relation("ReceivedInvitations")
+  wishlistItems   UserAmolWishlist[]  @relation("UserWishlist")
+
   @@map("users")
 }
 
@@ -502,4 +511,203 @@ model Feedback {
   message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
 
   @@map("feedback")
+}
+
+// ===== AMOL FEATURE MODELS =====
+
+// Amol Categories model
+model AmolCategory {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  description String?
+  imageUrl    String?  @map("image_url") // Category image URL
+  isActive    Boolean  @default(true) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  amols Amol[]
+
+  @@map("amol_categories")
+}
+
+// Amols model
+model Amol {
+  id             String    @id @default(cuid())
+  categoryId     String    @map("category_id")
+  title          String
+  description    String?
+  imageUrl       String?   @map("image_url")
+  targetCount    Int       @map("target_count")
+  targetUnit     String    @default("count") @map("target_unit") // 'count', 'pages', 'verses', 'chapters', 'minutes', 'prayers'
+  rewardPoints   Int       @map("reward_points")
+  amolType       String    @default("one_time") @map("amol_type") // 'one_time', 'daily', 'weekly', 'custom'
+  completionType String    @default("incremental") @map("completion_type") // 'incremental', 'daily_reset', 'time_restricted'
+  isActive       Boolean   @default(true) @map("is_active")
+  createdBy      String    @map("created_by")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+
+  category         AmolCategory        @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  creator          User                @relation("AmolCreator", fields: [createdBy], references: [id])
+  userAmols        UserAmol[]
+  amolGroups       AmolGroup[]
+  wishlistItems    UserAmolWishlist[]
+
+  @@map("amols")
+}
+
+// User Amol Participation model
+model UserAmol {
+  id              String    @id @default(cuid())
+  userId          String    @map("user_id")
+  amolId          String    @map("amol_id")
+  currentProgress Int       @default(0) @map("current_progress")
+  isCompleted     Boolean   @default(false) @map("is_completed")
+  completedAt     DateTime? @map("completed_at")
+  pointsEarned    Int       @default(0) @map("points_earned")
+  streakCount     Int       @default(0) @map("streak_count")
+  lastCompletedDate DateTime? @map("last_completed_date")
+  startedAt       DateTime  @default(now()) @map("started_at")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  user                  User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  amol                  Amol                   @relation(fields: [amolId], references: [id], onDelete: Cascade)
+  schedules             UserAmolSchedule[]
+  reminders             UserAmolReminder[]
+  prayerCompletions     DailyPrayerCompletion[]
+
+  @@unique([userId, amolId])
+  @@map("user_amols")
+}
+
+// User Amol Schedules model
+model UserAmolSchedule {
+  id           String   @id @default(cuid())
+  userAmolId   String   @map("user_amol_id")
+  scheduleType String   @map("schedule_type") // 'daily', 'weekly', 'custom'
+  reminderTimes String  @map("reminder_times") // JSON array of times
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  userAmol UserAmol @relation(fields: [userAmolId], references: [id], onDelete: Cascade)
+
+  @@map("user_amol_schedules")
+}
+
+// User Amol Reminders model
+model UserAmolReminder {
+  id           String    @id @default(cuid())
+  userAmolId   String    @map("user_amol_id")
+  reminderTime DateTime  @map("reminder_time")
+  reminderType String    @map("reminder_type") // 'prayer', 'custom'
+  isCompleted  Boolean   @default(false) @map("is_completed")
+  completedAt  DateTime? @map("completed_at")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  userAmol UserAmol @relation(fields: [userAmolId], references: [id], onDelete: Cascade)
+
+  @@map("user_amol_reminders")
+}
+
+// Daily Prayer Completions model
+model DailyPrayerCompletion {
+  id              String    @id @default(cuid())
+  userAmolId      String    @map("user_amol_id")
+  prayerType      String    @map("prayer_type") // 'FAJR', 'DHUHR', 'ASR', 'MAGHRIB', 'ISHA'
+  completionDate  DateTime  @map("completion_date") // Date only
+  prayerStartTime DateTime  @map("prayer_start_time")
+  prayerEndTime   DateTime  @map("prayer_end_time")
+  isCompleted     Boolean   @default(false) @map("is_completed")
+  completedAt     DateTime? @map("completed_at")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  userAmol UserAmol @relation(fields: [userAmolId], references: [id], onDelete: Cascade)
+
+  @@unique([userAmolId, prayerType, completionDate])
+  @@map("daily_prayer_completions")
+}
+
+// Amol Groups model
+model AmolGroup {
+  id            String    @id @default(cuid())
+  amolId        String    @map("amol_id")
+  name          String
+  description   String?
+  createdBy     String    @map("created_by")
+  targetCount   Int       @map("target_count")
+  currentProgress Int     @default(0) @map("current_progress")
+  isCompleted   Boolean   @default(false) @map("is_completed")
+  completedAt   DateTime? @map("completed_at")
+  maxMembers    Int       @default(10) @map("max_members")
+  isActive      Boolean   @default(true) @map("is_active")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  amol         Amol           @relation(fields: [amolId], references: [id], onDelete: Cascade)
+  creator      User           @relation("GroupCreator", fields: [createdBy], references: [id])
+  members      GroupMember[]
+  invitations  GroupInvitation[]
+
+  @@map("amol_groups")
+}
+
+// Group Members model
+model GroupMember {
+  id              String    @id @default(cuid())
+  groupId         String    @map("group_id")
+  userId          String    @map("user_id")
+  contribution    Int       @default(0) // Individual contribution to group goal
+  pointsEarned    Int       @default(0) @map("points_earned")
+  joinedAt        DateTime  @default(now()) @map("joined_at")
+  isActive        Boolean   @default(true) @map("is_active")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  group AmolGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  user  User      @relation("GroupMembership", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([groupId, userId])
+  @@map("group_members")
+}
+
+// Group Invitations model
+model GroupInvitation {
+  id          String    @id @default(cuid())
+  groupId     String    @map("group_id")
+  inviterId   String    @map("inviter_id")
+  inviteeId   String    @map("invitee_id")
+  status      String    @default("pending") // 'pending', 'accepted', 'declined'
+  invitedAt   DateTime  @default(now()) @map("invited_at")
+  respondedAt DateTime? @map("responded_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  group    AmolGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  inviter  User      @relation("SentInvitations", fields: [inviterId], references: [id], onDelete: Cascade)
+  invitee  User      @relation("ReceivedInvitations", fields: [inviteeId], references: [id], onDelete: Cascade)
+
+  @@unique([groupId, inviteeId])
+  @@map("group_invitations")
+}
+
+// User Amol Wishlist model
+model UserAmolWishlist {
+  id        String   @id @default(cuid())
+  userId    String   @map("user_id")
+  amolId    String   @map("amol_id")
+  notes     String?  // User notes about the Amol
+  priority  String   @default("medium") // 'high', 'medium', 'low'
+  addedAt   DateTime @default(now()) @map("added_at")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  user User @relation("UserWishlist", fields: [userId], references: [id], onDelete: Cascade)
+  amol Amol @relation(fields: [amolId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, amolId])
+  @@map("user_amol_wishlist")
 }

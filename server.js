@@ -23,6 +23,7 @@ const communityRoutes = require('./routes/communityRoutes');
 const preferencesRoutes = require('./routes/preferencesRoutes');
 const subscriptionRoutes = require('./routes/subscriptionRoutes');
 const aiChatRoutes = require('./routes/aiChatRoutes');
+const amolRoutes = require('./routes/amolRoutes');
 
 // Import Socket.IO handlers
 const AIChatSocket = require('./sockets/aiChatSocket');
@@ -112,7 +113,7 @@ app.get('/health', async (req, res) => {
   }
 });
 
-// API routes
+// API Routes
 const apiVersion = process.env.API_VERSION || 'v1';
 app.use(`/api/${apiVersion}/auth`, authRoutes);
 app.use(`/api/${apiVersion}/users`, userRoutes);
@@ -123,6 +124,7 @@ app.use(`/api/${apiVersion}/community`, communityRoutes);
 app.use(`/api/${apiVersion}/preferences`, preferencesRoutes);
 app.use(`/api/${apiVersion}/subscriptions`, subscriptionRoutes);
 app.use(`/api/${apiVersion}/ai-chat`, aiChatRoutes);
+app.use(`/api/${apiVersion}/amols`, amolRoutes);
 
 // Welcome route
 app.get('/', (req, res) => {

@@ -1,0 +1,1473 @@
+const { getPrismaClient } = require('../config/database');
+const { ApiError, ErrorCodes } = require('../utils/apiError');
+const { redisUtils, cacheKeys } = require('../config/redis');
+const { generateImageUrl } = require('../middleware/upload');
+
+const prisma = getPrismaClient();
+
+/**
+ * Service for handling Amol-related operations
+ */
+class AmolService {
+  /**
+   * Get all Amols with pagination and filtering
+   */
+  async getAmols({ page, limit, category, type, search, status }) {
+    try {
+      const where = {};
+      
+      if (category) {
+        where.categoryId = category;
+      }
+      
+      if (type) {
+        where.type = type;
+      }
+      
+      if (search) {
+        where.OR = [
+          { title: { contains: search, mode: 'insensitive' } },
+          { description: { contains: search, mode: 'insensitive' } }
+        ];
+      }
+
+      if (status) {
+        where.status = status;
+      }
+
+      const amols = await prisma.amol.findMany({
+        where,
+        skip: (page - 1) * limit,
+        take: limit,
+        include: {
+          category: {
+            select: {
+              id: true,
+              name: true,
+              description: true
+            }
+          },
+          _count: {
+            select: {
+              userAmols: true
+            }
+          }
+        },
+        orderBy: {
+          createdAt: 'desc'
+        }
+      });
+
+      const total = await prisma.amol.count({ where });
+
+      return {
+        amols: amols.map(amol => ({
+          ...amol,
+          imageUrl: amol.imageUrl ? generateImageUrl(amol.imageUrl) : null,
+          participantCount: amol._count.userAmols
+        })),
+        pagination: {
+          page,
+          limit,
+          total,
+          pages: Math.ceil(total / limit)
+        }
+      };
+    } catch (error) {
+      throw new ApiError(500, 'Failed to fetch Amols', ErrorCodes.DATABASE_ERROR);
+    }
+  }
+
+  /**
+   * Get Amol by ID
+   */
+  async getAmolById(amolId) {
+    try {
+      const amol = await prisma.amol.findUnique({
+        where: { id: amolId },
+        include: {
+          category: {
+            select: {
+              id: true,
+              name: true,
+              description: true
+            }
+          },
+          _count: {
+            select: {
+              userAmols: true
+            }
+          }
+        }
+      });
+
+      if (!amol) {
+        throw new ApiError(404, 'Amol not found', ErrorCodes.NOT_FOUND);
+      }
+
+      return {
+        ...amol,
+        imageUrl: amol.imageUrl ? generateImageUrl(amol.imageUrl) : null,
+        participantCount: amol._count.userAmols
+      };
+    } catch (error) {
+      if (error instanceof ApiError) throw error;
+      throw new ApiError(500, 'Failed to fetch Amol', ErrorCodes.DATABASE_ERROR);
+    }
+  }
+
+  /**
+   * Create new Amol
+   */
+  async createAmol(amolData) {
+    try {
+      const amol = await prisma.amol.create({
+        data: amolData,
+        include: {
+          category: {
+            select: {
+              id: true,
+              name: true,
+              description: true
+            }
+          }
+        }
+      });
+
+      return {
+        ...amol,
+        imageUrl: amol.imageUrl ? generateImageUrl(amol.imageUrl) : null
+      };
+    } catch (error) {
+      throw new ApiError(500, 'Failed to create Amol', ErrorCodes.DATABASE_ERROR);
+    }
+  }
+
+  /**
+   * Update Amol
+   */
+  async updateAmol(amolId, updateData) {
+    try {
+      const amol = await prisma.amol.update({
+        where: { id: amolId },
+        data: updateData,
+        include: {
+          category: {
+            select: {
+              id: true,
+              name: true,
+              description: true
+            }
+          }
+        }
+      });
+
+      return {
+        ...amol,
+        imageUrl: amol.imageUrl ? generateImageUrl(amol.imageUrl) : null
+      };
+    } catch (error) {
+      if (error instanceof ApiError) throw error;
+      throw new ApiError(500, 'Failed to update Amol', ErrorCodes.DATABASE_ERROR);
+    }
+  }
+
+  /**
+   * Delete Amol
+   */
+  async deleteAmol(amolId) {
+    try {
+      // Check if Amol has active participants
+      const participantCount = await prisma.userAmol.count({
+        where: {
+          amolId,
+          isCompleted: false
+        }
+      });
+
+      if (participantCount > 0) {
+        throw new ApiError(400, 'Cannot delete Amol with active participants', ErrorCodes.VALIDATION_ERROR);
+      }
+
+      await prisma.amol.delete({
+        where: { id: amolId }
+      });
+
+      return true;
+    } catch (error) {
+      if (error instanceof ApiError) throw error;
+      throw new ApiError(500, 'Failed to delete Amol', ErrorCodes.DATABASE_ERROR);
+    }
+  }
+
+  /**
+   * Get all categories
+   */
+  async getCategories() {
+    try {
+      const cacheKey = cacheKeys.amolCategories();
+      const cached = await redisUtils.get(cacheKey);
+      
+      if (cached) {
+        return cached;
+      }
+
+      const categories = await prisma.amolCategory.findMany({
+        where: { isActive: true },
+        orderBy: { name: 'asc' }
+      });
+      
+      await redisUtils.set(cacheKey, categories, 3600); // Cache for 1 hour
+      return categories;
+    } catch (error) {
+      console.error('Error fetching categories:', error);
+      throw new ApiError(500, 'Failed to fetch categories', ErrorCodes.DATABASE_ERROR);
+    }
+  }
+
+  /**
+   * Create new category
+   */
+  async createCategory(categoryData) {
+    try {
+      const category = await prisma.amolCategory.create({
+        data: categoryData
+      });
+      return category;
+    } catch (error) {
+      throw new ApiError(500, 'Failed to create category', ErrorCodes.DATABASE_ERROR);
+    }
+  }
+
+  /**
+   * Update category
+   */
+  async updateCategory(categoryId, updateData) {
+    try {
+      const category = await prisma.amolCategory.update({
+        where: { id: categoryId },
+        data: updateData
+      });
+      return category;
+    } catch (error) {
+      throw new ApiError(500, 'Failed to update category', ErrorCodes.DATABASE_ERROR);
+    }
+  }
+
+  /**
+   * Delete category
+   */
+  async deleteCategory(categoryId) {
+    try {
+      // Check if category has associated Amols
+      const amolCount = await prisma.amol.count({
+        where: { categoryId }
+      });
+
+      if (amolCount > 0) {
+        throw new ApiError(400, 'Cannot delete category with associated Amols', ErrorCodes.VALIDATION_ERROR);
+      }
+
+      await prisma.amolCategory.delete({
+        where: { id: categoryId }
+      });
+
+      return true;
+    } catch (error) {
+      if (error instanceof ApiError) throw error;
+      throw new ApiError(500, 'Failed to delete category', ErrorCodes.DATABASE_ERROR);
+    }
+  }
+
+  /**
+   * Get available Amols for user (not joined)
+   */
+  async getAvailableAmols({ page, limit, category, type, search, userId }) {
+    try {
+      const where = {
+        isActive: true,
+      };
+      
+      if (category) {
+        where.categoryId = category;
+      }
+      
+      if (type) {
+        where.type = type;
+      }
+      
+      if (search) {
+        where.OR = [
+          { title: { contains: search, mode: 'insensitive' } },
+          { description: { contains: search, mode: 'insensitive' } }
+        ];
+      }
+
+      const amols = await prisma.amol.findMany({
+        where,
+        skip: (page - 1) * limit,
+        take: limit,
+        include: {
+          category: {
+            select: {
+              id: true,
+              name: true,
+              description: true
+            }
+          },
+          userAmols: {
+            where: { userId },
+            select: {
+              id: true,
+              isCompleted: true,
+              startedAt: true
+            }
+          },
+          _count: {
+            select: {
+              userAmols: true
+            }
+          }
+        },
+        orderBy: {
+          createdAt: 'desc'
+        }
+      });
+
+      const total = await prisma.amol.count({ where });
+
+      return {
+        amols: amols.map(amol => ({
+          ...amol,
+          imageUrl: amol.imageUrl ? generateImageUrl(amol.imageUrl) : null,
+          participantCount: amol._count.userAmols,
+          userParticipation: amol.userAmols[0] || null
+        })),
+        pagination: {
+          page,
+          limit,
+          total,
+          pages: Math.ceil(total / limit)
+        }
+      };
+    } catch (error) {
+      throw new ApiError(500, 'Failed to fetch available Amols', ErrorCodes.DATABASE_ERROR);
+    }
+  }
+
+  /**
+   * Join an Amol
+   */
+  async joinAmol(userId, amolId, scheduleData) {
+    try {
+      // Check if Amol exists and is active
+      const amol = await prisma.amol.findUnique({
+        where: { id: amolId }
+      });
+
+      if (!amol) {
+        throw new ApiError(404, 'Amol not found', ErrorCodes.NOT_FOUND);
+      }
+
+      if (amol.isActive !== true) {
+        throw new ApiError(400, 'Amol is not active', ErrorCodes.VALIDATION_ERROR);
+      }
+
+      // Check if user already joined
+      const existingParticipation = await prisma.userAmol.findFirst({
+        where: {
+          userId,
+          amolId
+        }
+      });
+
+      if (existingParticipation) {
+        throw new ApiError(400, 'User already joined this Amol', ErrorCodes.VALIDATION_ERROR);
+      }
+
+      // Create user participation
+      const userAmol = await prisma.userAmol.create({
+        data: {
+          userId,
+          amolId,
+          startedAt: new Date(),
+          isCompleted: false,
+          currentProgress: 0
+        },
+        include: {
+          amol: {
+            include: {
+              category: true
+            }
+          }
+        }
+      });
+
+      // Create schedule if provided
+      if (scheduleData) {
+        await this.setAmolSchedule(userId, userAmol.id, scheduleData);
+      }
+
+      return userAmol;
+    } catch (error) {
+      if (error instanceof ApiError) throw error;
+      throw new ApiError(500, 'Failed to join Amol', ErrorCodes.DATABASE_ERROR);
+    }
+  }
+
+  /**
+   * Get user's Amols
+   */
+  async getUserAmols(userId, { status, page, limit }) {
+    try {
+      const where = { userId };
+      
+      if (status === 'completed') {
+        where.isCompleted = true;
+      } else if (status === 'active') {
+        where.isCompleted = false;
+      }
+
+      const userAmols = await prisma.userAmol.findMany({
+        where,
+        skip: (page - 1) * limit,
+        take: limit,
+        include: {
+          amol: {
+            include: {
+              category: true
+            }
+          },
+          schedules: true,
+          reminders: {
+            where: {
+              reminderTime: {
+                gte: new Date()
+              },
+              isCompleted: false
+            },
+            orderBy: {
+              reminderTime: 'asc'
+            },
+            take: 3
+          }
+        },
+        orderBy: {
+          startedAt: 'desc'
+        }
+      });
+
+      const total = await prisma.userAmol.count({ where });
+
+      return {
+        userAmols: userAmols.map(userAmol => ({
+          ...userAmol,
+          amol: {
+            ...userAmol.amol,
+            imageUrl: userAmol.amol.imageUrl ? generateImageUrl(userAmol.amol.imageUrl) : null
+          }
+        })),
+        pagination: {
+          page,
+          limit,
+          total,
+          pages: Math.ceil(total / limit)
+        }
+      };
+    } catch (error) {
+      throw new ApiError(500, 'Failed to fetch user Amols', ErrorCodes.DATABASE_ERROR);
+    }
+  }
+
+  /**
+   * Mark Amol completion
+   */
+  async markCompletion(userId, userAmolId, completionData) {
+    try {
+      const userAmol = await prisma.userAmol.findFirst({
+        where: {
+          id: userAmolId,
+          userId
+        },
+        include: {
+          amol: true
+        }
+      });
+
+      if (!userAmol) {
+        throw new ApiError(404, 'User Amol not found', ErrorCodes.NOT_FOUND);
+      }
+
+      if (userAmol.isCompleted) {
+        throw new ApiError(400, 'Amol already completed', ErrorCodes.VALIDATION_ERROR);
+      }
+
+      // Calculate new progress
+      let newProgress = userAmol.currentProgress;
+      if (completionData.incrementProgress) {
+        newProgress = Math.min(100, userAmol.currentProgress + completionData.incrementProgress);
+      } else if (completionData.setProgress !== undefined) {
+        newProgress = Math.min(100, Math.max(0, completionData.setProgress));
+      }
+
+      const isCompleted = newProgress >= 100;
+
+      // Update user Amol
+      const updatedUserAmol = await prisma.userAmol.update({
+        where: { id: userAmolId },
+        data: {
+          currentProgress: newProgress,
+          isCompleted,
+          completedAt: isCompleted ? new Date() : null,
+          lastActivityAt: new Date()
+        },
+        include: {
+          amol: {
+            include: {
+              category: true
+            }
+          }
+        }
+      });
+
+      // Log completion activity
+      await prisma.userAmolActivity.create({
+        data: {
+          userAmolId,
+          activityType: isCompleted ? 'completed' : 'progress_update',
+          description: completionData.notes || `Progress updated to ${newProgress}%`,
+          progressBefore: userAmol.currentProgress,
+          progressAfter: newProgress
+        }
+      });
+
+      return updatedUserAmol;
+    } catch (error) {
+      if (error instanceof ApiError) throw error;
+      throw new ApiError(500, 'Failed to mark completion', ErrorCodes.DATABASE_ERROR);
+    }
+  }
+
+  /**
+   * Get Amol progress for user
+   */
+  async getAmolProgress(userId, userAmolId) {
+    try {
+      const userAmol = await prisma.userAmol.findFirst({
+        where: {
+          id: userAmolId,
+          userId
+        },
+        include: {
+          amol: {
+            include: {
+              category: true
+            }
+          },
+          prayerCompletions: {
+            orderBy: {
+              createdAt: 'desc'
+            },
+            take: 10
+          },
+          schedules: true,
+          reminders: {
+            where: {
+              reminderTime: {
+                gte: new Date()
+              },
+              isCompleted: false
+            },
+            orderBy: {
+              reminderTime: 'asc'
+            },
+            take: 5
+          }
+        }
+      });
+
+      if (!userAmol) {
+        throw new ApiError(404, 'User Amol not found', ErrorCodes.NOT_FOUND);
+      }
+
+      return {
+        ...userAmol,
+        amol: {
+          ...userAmol.amol,
+          imageUrl: userAmol.amol.imageUrl ? generateImageUrl(userAmol.amol.imageUrl) : null
+        }
+      };
+    } catch (error) {
+      if (error instanceof ApiError) throw error;
+      throw new ApiError(500, 'Failed to get Amol progress', ErrorCodes.DATABASE_ERROR);
+    }
+  }
+
+  /**
+   * Leave an Amol
+   */
+  async leaveAmol(userId, userAmolId) {
+    try {
+      const userAmol = await prisma.userAmol.findFirst({
+        where: {
+          id: userAmolId,
+          userId
+        }
+      });
+
+      if (!userAmol) {
+        throw new ApiError(404, 'User Amol not found', ErrorCodes.NOT_FOUND);
+      }
+
+      // Delete associated data
+      await prisma.userAmolReminder.deleteMany({
+        where: { userAmolId }
+      });
+
+      await prisma.userAmolSchedule.deleteMany({
+        where: { userAmolId }
+      });
+
+      await prisma.userAmolActivity.deleteMany({
+        where: { userAmolId }
+      });
+
+      // Delete user participation
+      await prisma.userAmol.delete({
+        where: { id: userAmolId }
+      });
+
+      return true;
+    } catch (error) {
+      if (error instanceof ApiError) throw error;
+      throw new ApiError(500, 'Failed to leave Amol', ErrorCodes.DATABASE_ERROR);
+    }
+  }
+
+  /**
+   * Create or update schedule for user Amol
+   */
+  async setAmolSchedule(userId, userAmolId, scheduleData) {
+    try {
+      // Verify user owns this UserAmol
+      const userAmol = await prisma.userAmol.findFirst({
+        where: {
+          id: userAmolId,
+          userId
+        }
+      });
+
+      if (!userAmol) {
+        throw new ApiError(404, 'User Amol not found', ErrorCodes.NOT_FOUND);
+      }
+
+      const { scheduleType, reminderTimes } = scheduleData;
+
+      // Validate schedule data
+      if (!['daily', 'weekly', 'custom'].includes(scheduleType)) {
+        throw new ApiError(400, 'Invalid schedule type', ErrorCodes.VALIDATION_ERROR);
+      }
+
+      if (!Array.isArray(reminderTimes) || reminderTimes.length === 0) {
+        throw new ApiError(400, 'Reminder times must be a non-empty array', ErrorCodes.VALIDATION_ERROR);
+      }
+
+      // Check if schedule already exists
+      const existingSchedule = await prisma.userAmolSchedule.findFirst({
+        where: { userAmolId }
+      });
+
+      let schedule;
+      if (existingSchedule) {
+        // Update existing schedule
+        schedule = await prisma.userAmolSchedule.update({
+          where: { id: existingSchedule.id },
+          data: {
+            scheduleType,
+            reminderTimes: JSON.stringify(reminderTimes),
+            isActive: true
+          }
+        });
+      } else {
+        // Create new schedule
+        schedule = await prisma.userAmolSchedule.create({
+          data: {
+            userAmolId,
+            scheduleType,
+            reminderTimes: JSON.stringify(reminderTimes),
+            isActive: true
+          }
+        });
+      }
+
+      // Create reminder entries for the next 7 days
+      await this.createUpcomingReminders(schedule.id, reminderTimes);
+
+      return schedule;
+    } catch (error) {
+      if (error instanceof ApiError) throw error;
+      throw new ApiError(500, 'Failed to set Amol schedule', ErrorCodes.DATABASE_ERROR);
+    }
+  }
+
+  /**
+   * Get user's Amol schedule
+   */
+  async getAmolSchedule(userId, userAmolId) {
+    try {
+      const schedule = await prisma.userAmolSchedule.findFirst({
+        where: {
+          userAmolId,
+          userAmol: {
+            userId
+          }
+        },
+        include: {
+          userAmol: {
+            include: {
+              amol: true
+            }
+          }
+        }
+      });
+
+      if (!schedule) {
+        throw new ApiError(404, 'Schedule not found', ErrorCodes.NOT_FOUND);
+      }
+
+      return {
+        ...schedule,
+        reminderTimes: JSON.parse(schedule.reminderTimes)
+      };
+    } catch (error) {
+      if (error instanceof ApiError) throw error;
+      throw new ApiError(500, 'Failed to get Amol schedule', ErrorCodes.DATABASE_ERROR);
+    }
+  }
+
+  /**
+   * Delete user's Amol schedule
+   */
+  async deleteAmolSchedule(userId, userAmolId) {
+    try {
+      const schedule = await prisma.userAmolSchedule.findFirst({
+        where: {
+          userAmolId,
+          userAmol: {
+            userId
+          }
+        }
+      });
+
+      if (!schedule) {
+        throw new ApiError(404, 'Schedule not found', ErrorCodes.NOT_FOUND);
+      }
+
+      // Delete associated reminders
+      await prisma.userAmolReminder.deleteMany({
+        where: { userAmolId }
+      });
+
+      // Delete schedule
+      await prisma.userAmolSchedule.delete({
+        where: { id: schedule.id }
+      });
+
+      return true;
+    } catch (error) {
+      if (error instanceof ApiError) throw error;
+      throw new ApiError(500, 'Failed to delete Amol schedule', ErrorCodes.DATABASE_ERROR);
+    }
+  }
+
+  /**
+   * Create upcoming reminders for a schedule
+   */
+  async createUpcomingReminders(scheduleId, reminderTimes) {
+    try {
+      const schedule = await prisma.userAmolSchedule.findUnique({
+        where: { id: scheduleId },
+        include: { userAmol: true }
+      });
+
+      if (!schedule) return;
+
+      const today = new Date();
+      const reminders = [];
+
+      // Create reminders for the next 7 days
+      for (let i = 0; i < 7; i++) {
+        const reminderDate = new Date(today);
+        reminderDate.setDate(today.getDate() + i);
+
+        for (const timeStr of reminderTimes) {
+          const [hours, minutes] = timeStr.split(':').map(Number);
+          const reminderDateTime = new Date(reminderDate);
+          reminderDateTime.setHours(hours, minutes, 0, 0);
+
+          // Only create future reminders
+          if (reminderDateTime > new Date()) {
+            reminders.push({
+              userAmolId: schedule.userAmolId,
+              reminderTime: reminderDateTime,
+              reminderType: schedule.scheduleType,
+              isCompleted: false
+            });
+          }
+        }
+      }
+
+      if (reminders.length > 0) {
+        await prisma.userAmolReminder.createMany({
+          data: reminders,
+          skipDuplicates: true
+        });
+      }
+    } catch (error) {
+      console.error('Failed to create upcoming reminders:', error);
+    }
+  }
+
+  /**
+   * Get user's upcoming reminders
+   */
+  async getUserReminders(userId, { limit = 20 } = {}) {
+    try {
+      const reminders = await prisma.userAmolReminder.findMany({
+        where: {
+          userAmol: {
+            userId
+          },
+          reminderTime: {
+            gte: new Date()
+          },
+          isCompleted: false
+        },
+        orderBy: {
+          reminderTime: 'asc'
+        },
+        take: limit,
+        include: {
+          userAmol: {
+            include: {
+              amol: {
+                include: {
+                  category: true
+                }
+              }
+            }
+          }
+        }
+      });
+
+      return reminders;
+    } catch (error) {
+      throw new ApiError(500, 'Failed to get user reminders', ErrorCodes.DATABASE_ERROR);
+    }
+  }
+
+  /**
+   * Mark reminder as completed
+   */
+  async completeReminder(userId, reminderId) {
+    const reminder = await prisma.userAmolReminder.findFirst({
+      where: {
+        id: reminderId,
+        userAmol: {
+          userId: userId
+        }
+      }
+    });
+
+    if (!reminder) {
+      throw new ApiError(404, 'Reminder not found');
+    }
+
+    return await prisma.userAmolReminder.update({
+      where: { id: reminderId },
+      data: { 
+        isCompleted: true,
+        completedAt: new Date()
+      },
+      include: {
+        userAmol: {
+          include: {
+            amol: true
+          }
+        }
+      }
+    });
+  }
+
+  /**
+   * Add Amol to wishlist
+   */
+  async addToWishlist(userId, amolId, data = {}) {
+    // Check if Amol exists
+    const amol = await prisma.amol.findUnique({
+      where: { id: amolId }
+    });
+
+    if (!amol) {
+      throw new ApiError(404, 'Amol not found');
+    }
+
+    // Check if already in wishlist
+    const existingWishlistItem = await prisma.userAmolWishlist.findFirst({
+      where: {
+        userId: userId,
+        amolId: amolId
+      }
+    });
+
+    if (existingWishlistItem) {
+      throw new ApiError(400, 'Amol already in wishlist');
+    }
+
+    return await prisma.userAmolWishlist.create({
+      data: {
+        userId: userId,
+        amolId: amolId,
+        notes: data.notes || null,
+        priority: data.priority || 'medium'
+      },
+      include: {
+        amol: {
+          include: {
+            category: true
+          }
+        }
+      }
+    });
+  }
+
+  /**
+   * Get user's wishlist
+   */
+  async getUserWishlist(userId, options = {}) {
+    const { page = 1, limit = 20, priority } = options;
+    const skip = (page - 1) * limit;
+
+    const where = {
+      userId: userId
+    };
+
+    if (priority) {
+      where.priority = priority;
+    }
+
+    const [wishlistItems, total] = await Promise.all([
+      prisma.userAmolWishlist.findMany({
+        where,
+        include: {
+          amol: {
+            include: {
+              category: true
+            }
+          }
+        },
+        orderBy: [
+          { priority: 'desc' },
+          { addedAt: 'desc' }
+        ],
+        skip,
+        take: limit
+      }),
+      prisma.userAmolWishlist.count({ where })
+    ]);
+
+    return {
+      items: wishlistItems,
+      pagination: {
+        page,
+        limit,
+        total,
+        pages: Math.ceil(total / limit)
+      }
+    };
+  }
+
+  /**
+   * Update wishlist item
+   */
+  async updateWishlistItem(userId, wishlistItemId, data) {
+    const wishlistItem = await prisma.userAmolWishlist.findFirst({
+      where: {
+        id: wishlistItemId,
+        userId: userId
+      }
+    });
+
+    if (!wishlistItem) {
+      throw new ApiError(404, 'Wishlist item not found');
+    }
+
+    return await prisma.userAmolWishlist.update({
+      where: { id: wishlistItemId },
+      data: {
+        notes: data.notes !== undefined ? data.notes : wishlistItem.notes,
+        priority: data.priority || wishlistItem.priority
+      },
+      include: {
+        amol: {
+          include: {
+            category: true
+          }
+        }
+      }
+    });
+  }
+
+  /**
+   * Remove from wishlist
+   */
+  async removeFromWishlist(userId, wishlistItemId) {
+    const wishlistItem = await prisma.userAmolWishlist.findFirst({
+      where: {
+        id: wishlistItemId,
+        userId: userId
+      }
+    });
+
+    if (!wishlistItem) {
+      throw new ApiError(404, 'Wishlist item not found');
+    }
+
+    await prisma.userAmolWishlist.delete({
+      where: { id: wishlistItemId }
+    });
+
+    return { success: true };
+  }
+
+  /**
+   * Get user's prayer times for today
+   */
+  async getUserPrayerTimes(userId, options = {}) {
+    const { date = new Date().toISOString().split('T')[0] } = options;
+    
+    // Get user's location from profile
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        locationCity: true,
+        locationCountry: true,
+        timezone: true
+      }
+    });
+
+    if (!user || !user.locationCity || !user.locationCountry) {
+      throw new ApiError(400, 'User location not set. Please update your profile with city and country information.');
+    }
+
+    // Use the existing prayer service to get prayer times
+    const prayerService = require('./prayerService');
+    
+    // For now, we'll use a geocoding approach or default coordinates based on city/country
+    // This is a simplified approach - in production you'd want to geocode the city/country
+    const prayerTimes = await prayerService.getPrayerTimes({
+      city: user.locationCity,
+      country: user.locationCountry,
+      date,
+      method: 'MWL',
+      userId,
+      timezone: user.timezone
+    });
+
+    return prayerTimes;
+  }
+
+  /**
+   * Get current prayer information
+   */
+  async getCurrentPrayer(userId) {
+    const prayerTimes = await this.getUserPrayerTimes(userId);
+    const now = new Date();
+    
+    const prayers = [
+      { name: 'FAJR', time: prayerTimes.fajrTime },
+      { name: 'DHUHR', time: prayerTimes.dhuhrTime },
+      { name: 'ASR', time: prayerTimes.asrTime },
+      { name: 'MAGHRIB', time: prayerTimes.maghribTime },
+      { name: 'ISHA', time: prayerTimes.ishaTime }
+    ];
+
+    let currentPrayer = null;
+    let nextPrayer = null;
+
+    for (let i = 0; i < prayers.length; i++) {
+      const prayer = prayers[i];
+      const prayerTime = new Date(prayer.time);
+      
+      if (now >= prayerTime) {
+        currentPrayer = prayer;
+      } else {
+        nextPrayer = prayer;
+        break;
+      }
+    }
+
+    // If no next prayer found, it means we're past Isha, so next prayer is Fajr tomorrow
+    if (!nextPrayer) {
+      const tomorrow = new Date(now);
+      tomorrow.setDate(tomorrow.getDate() + 1);
+      const tomorrowPrayerTimes = await this.getUserPrayerTimes(userId, {
+        date: tomorrow.toISOString().split('T')[0]
+      });
+      nextPrayer = { name: 'FAJR', time: tomorrowPrayerTimes.fajrTime };
+    }
+
+    // Check if user has completed current prayer
+    let isCompleted = false;
+    if (currentPrayer) {
+      const prayerLog = await prisma.prayerLog.findFirst({
+        where: {
+          userId,
+          prayerName: currentPrayer.name,
+          prayerDate: {
+            gte: new Date(now.toISOString().split('T')[0]),
+            lt: new Date(new Date(now.toISOString().split('T')[0]).getTime() + 24 * 60 * 60 * 1000)
+          }
+        }
+      });
+      isCompleted = !!prayerLog;
+    }
+
+    return {
+      currentPrayer,
+      nextPrayer,
+      isCompleted,
+      prayerTimes,
+      currentTime: now
+    };
+  }
+
+  /**
+   * Create an Amol group
+   */
+  async createAmolGroup(userId, amolId, data) {
+    // Check if Amol exists
+    const amol = await prisma.amol.findUnique({
+      where: { id: amolId }
+    });
+
+    if (!amol) {
+      throw new ApiError(404, 'Amol not found');
+    }
+
+    // Check if user is participating in this Amol
+    const userAmol = await prisma.userAmol.findFirst({
+      where: {
+        userId,
+        amolId
+      }
+    });
+
+    if (!userAmol) {
+      throw new ApiError(400, 'You must be participating in this Amol to create a group');
+    }
+
+    const group = await prisma.amolGroup.create({
+      data: {
+        name: data.name,
+        description: data.description,
+        amolId,
+        createdBy: userId,
+        targetCount: amol.targetCount, // Use the Amol's target count for the group
+        maxMembers: data.maxMembers || 50
+      },
+      include: {
+        amol: true,
+        creator: {
+          select: {
+            id: true,
+            firstName: true,
+            lastName: true
+          }
+        },
+        _count: {
+          select: {
+            members: true
+          }
+        }
+      }
+    });
+
+    // Add creator as first member
+    await prisma.groupMember.create({
+      data: {
+        groupId: group.id,
+        userId,
+        joinedAt: new Date()
+      }
+    });
+
+    return group;
+  }
+
+  /**
+   * Get Amol groups
+   */
+  async getAmolGroups(amolId, options = {}) {
+    const { page = 1, limit = 20, search } = options;
+    const skip = (page - 1) * limit;
+
+    const where = {
+      amolId,
+      isPrivate: false // Only show public groups
+    };
+
+    if (search) {
+      where.OR = [
+        { name: { contains: search, mode: 'insensitive' } },
+        { description: { contains: search, mode: 'insensitive' } }
+      ];
+    }
+
+    const [groups, total] = await Promise.all([
+      prisma.amolGroup.findMany({
+        where,
+        include: {
+          createdBy: {
+            select: {
+              id: true,
+              username: true,
+              firstName: true,
+              lastName: true
+            }
+          },
+          _count: {
+            select: {
+              members: true
+            }
+          }
+        },
+        orderBy: {
+          createdAt: 'desc'
+        },
+        skip,
+        take: limit
+      }),
+      prisma.amolGroup.count({ where })
+    ]);
+
+    return {
+      groups,
+      pagination: {
+        page,
+        limit,
+        total,
+        pages: Math.ceil(total / limit)
+      }
+    };
+  }
+
+  /**
+   * Join an Amol group
+   */
+  async joinAmolGroup(userId, groupId) {
+    // Check if group exists
+    const group = await prisma.amolGroup.findUnique({
+      where: { id: groupId },
+      include: {
+        _count: {
+          select: {
+            members: true
+          }
+        }
+      }
+    });
+
+    if (!group) {
+      throw new ApiError(404, 'Group not found');
+    }
+
+    // Check if group is full
+    if (group._count.members >= group.maxMembers) {
+      throw new ApiError(400, 'Group is full');
+    }
+
+    // Check if user is participating in the Amol
+    const userAmol = await prisma.userAmol.findFirst({
+      where: {
+        userId,
+        amolId: group.amolId
+      }
+    });
+
+    if (!userAmol) {
+      throw new ApiError(400, 'You must be participating in this Amol to join the group');
+    }
+
+    // Check if already a member
+    const existingMember = await prisma.groupMember.findFirst({
+      where: {
+        groupId,
+        userId
+      }
+    });
+
+    if (existingMember) {
+      throw new ApiError(400, 'Already a member of this group');
+    }
+
+    const member = await prisma.groupMember.create({
+      data: {
+        groupId,
+        userId,
+        role: 'MEMBER',
+        joinedAt: new Date()
+      },
+      include: {
+        user: {
+          select: {
+            id: true,
+            username: true,
+            firstName: true,
+            lastName: true
+          }
+        },
+        group: {
+          include: {
+            amol: true
+          }
+        }
+      }
+    });
+
+    return member;
+  }
+
+  /**
+   * Get user's group memberships for an Amol
+   */
+  async getUserAmolGroups(userId, amolId) {
+    const groups = await prisma.groupMember.findMany({
+      where: {
+        userId,
+        group: {
+          amolId
+        }
+      },
+      include: {
+        group: {
+          include: {
+            amol: true,
+            createdBy: {
+              select: {
+                id: true,
+                username: true,
+                firstName: true,
+                lastName: true
+              }
+            },
+            _count: {
+              select: {
+                members: true
+              }
+            }
+          }
+        }
+      },
+      orderBy: {
+        joinedAt: 'desc'
+      }
+    });
+
+    return groups.map(membership => ({
+      ...membership.group,
+      membershipRole: membership.role,
+      joinedAt: membership.joinedAt
+    }));
+  }
+  /**
+   * Increment Amol progress (for incremental completion types like Dhikr)
+   */
+  async incrementProgress(userId, userAmolId, incrementData) {
+    try {
+      const userAmol = await prisma.userAmol.findFirst({
+        where: {
+          id: userAmolId,
+          userId
+        },
+        include: {
+          amol: true
+        }
+      });
+
+      if (!userAmol) {
+        throw new ApiError(404, 'User Amol not found', ErrorCodes.NOT_FOUND);
+      }
+
+      if (userAmol.isCompleted) {
+        throw new ApiError(400, 'Amol already completed', ErrorCodes.VALIDATION_ERROR);
+      }
+
+      // Validate that this Amol supports incremental completion
+      if (userAmol.amol.completionType !== 'incremental') {
+        throw new ApiError(400, 'This Amol does not support incremental progress updates', ErrorCodes.VALIDATION_ERROR);
+      }
+
+      const incrementAmount = incrementData.incrementValue || 1;
+      if (incrementAmount <= 0) {
+        throw new ApiError(400, 'Increment amount must be positive', ErrorCodes.VALIDATION_ERROR);
+      }
+
+      // Calculate new progress based on target count
+      const newCurrentProgress = userAmol.currentProgress + incrementAmount;
+      const progressPercentage = Math.min(100, (newCurrentProgress / userAmol.amol.targetCount) * 100);
+      const isCompleted = newCurrentProgress >= userAmol.amol.targetCount;
+
+      // Update user Amol
+      const updatedUserAmol = await prisma.userAmol.update({
+        where: { id: userAmolId },
+        data: {
+          currentProgress: newCurrentProgress,
+          isCompleted,
+          completedAt: isCompleted ? new Date() : null,
+          lastCompletedDate: new Date(),
+          // Update streak if it's a daily Amol and completed
+          streakCount: isCompleted && userAmol.amol.amolType === 'daily' 
+            ? userAmol.streakCount + 1 
+            : userAmol.streakCount,
+          // Award points if completed
+          pointsEarned: isCompleted ? userAmol.amol.rewardPoints : userAmol.pointsEarned
+        },
+        include: {
+          amol: {
+            include: {
+              category: true
+            }
+          }
+        }
+      });
+
+      // Award points to user if completed
+      if (isCompleted && userAmol.pointsEarned === 0) {
+        await prisma.user.update({
+          where: { id: userId },
+          data: {
+            totalPoints: {
+              increment: userAmol.amol.rewardPoints
+            }
+          }
+        });
+      }
+
+      return {
+        ...updatedUserAmol,
+        amol: {
+          ...updatedUserAmol.amol,
+          imageUrl: updatedUserAmol.amol.imageUrl ? generateImageUrl(updatedUserAmol.amol.imageUrl) : null
+        },
+        progressPercentage: Math.round(progressPercentage * 100) / 100,
+        remainingCount: Math.max(0, userAmol.amol.targetCount - newCurrentProgress)
+      };
+    } catch (error) {
+      if (error instanceof ApiError) throw error;
+      throw new ApiError(500, 'Failed to increment progress', ErrorCodes.DATABASE_ERROR);
+    }
+  }
+}
+
+module.exports = new AmolService();
