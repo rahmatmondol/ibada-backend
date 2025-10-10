@@ -1,5 +1,5 @@
 const { getPrismaClient } = require('../config/database');
-const { ApiError } = require('../utils/apiError');
+const { ApiError, ErrorCodes } = require('../utils/apiError');
 
 const prisma = getPrismaClient();
 
@@ -77,38 +77,38 @@ class PreferencesService {
   }
 
   /**
-   * Get learning schedules
+   * Get user's schedules
    */
   async getLearningSchedules(userId) {
     try {
-      const schedules = await prisma.learningSchedule.findMany({
-        where: { 
+      const schedules = await prisma.schedule.findMany({
+        where: {
           userId,
-          isActive: true
+          isActive: true,
+          userAmolId: null
         },
         orderBy: {
-          createdAt: 'asc'
+          createdAt: 'desc'
         }
       });
 
       return schedules;
     } catch (error) {
-      console.error('[PREFERENCES] Error getting learning schedules:', error);
-      throw new ApiError(500, 'Failed to get learning schedules');
+      throw new ApiError(500, 'Failed to fetch schedules', ErrorCodes.DATABASE_ERROR);
     }
   }
 
   /**
-   * Create learning schedule
+   * Create a new schedule
    */
   async createLearningSchedule(userId, scheduleData) {
     try {
       const { scheduleType, startTime, endTime, dayOfWeek } = scheduleData;
 
-      const newSchedule = await prisma.learningSchedule.create({
+      const newSchedule = await prisma.schedule.create({
         data: {
           userId,
-          scheduleType: scheduleType || 'daily',
+          scheduleType,
           startTime,
           endTime,
           dayOfWeek: scheduleType === 'weekly' ? dayOfWeek : null
@@ -117,18 +117,17 @@ class PreferencesService {
 
       return newSchedule;
     } catch (error) {
-      console.error('[PREFERENCES] Error creating learning schedule:', error);
-      throw new ApiError(500, 'Failed to create learning schedule');
+      throw new ApiError(500, 'Failed to create schedule', ErrorCodes.DATABASE_ERROR);
     }
   }
 
   /**
-   * Update learning schedule
+   * Update a schedule
    */
   async updateLearningSchedule(userId, scheduleId, scheduleData) {
     try {
-      // Verify schedule belongs to user
-      const existingSchedule = await prisma.learningSchedule.findFirst({
+      // Check if schedule exists and belongs to user
+      const existingSchedule = await prisma.schedule.findFirst({
         where: {
           id: scheduleId,
           userId
@@ -136,39 +135,33 @@ class PreferencesService {
       });
 
       if (!existingSchedule) {
-        throw new ApiError(404, 'Learning schedule not found');
+        throw new ApiError(404, 'Schedule not found', ErrorCodes.NOT_FOUND);
       }
 
-      const { scheduleType, startTime, endTime, dayOfWeek } = scheduleData;
-
-      const updatedSchedule = await prisma.learningSchedule.update({
-        where: { id: scheduleId },
+      const updatedSchedule = await prisma.schedule.update({
+        where: {
+          id: scheduleId
+        },
         data: {
-          scheduleType: scheduleType || existingSchedule.scheduleType,
-          startTime: startTime || existingSchedule.startTime,
-          endTime: endTime || existingSchedule.endTime,
-          dayOfWeek: scheduleType === 'weekly' ? dayOfWeek : null,
-          updatedAt: new Date()
+          ...scheduleData,
+          dayOfWeek: scheduleData.scheduleType === 'weekly' ? scheduleData.dayOfWeek : null
         }
       });
 
       return updatedSchedule;
     } catch (error) {
-      if (error instanceof ApiError) {
-        throw error;
-      }
-      console.error('[PREFERENCES] Error updating learning schedule:', error);
-      throw new ApiError(500, 'Failed to update learning schedule');
+      if (error instanceof ApiError) throw error;
+      throw new ApiError(500, 'Failed to update schedule', ErrorCodes.DATABASE_ERROR);
     }
   }
 
   /**
-   * Delete learning schedule
+   * Delete a schedule
    */
   async deleteLearningSchedule(userId, scheduleId) {
     try {
-      // Verify schedule belongs to user
-      const existingSchedule = await prisma.learningSchedule.findFirst({
+      // Check if schedule exists and belongs to user
+      const existingSchedule = await prisma.schedule.findFirst({
         where: {
           id: scheduleId,
           userId
@@ -176,25 +169,23 @@ class PreferencesService {
       });
 
       if (!existingSchedule) {
-        throw new ApiError(404, 'Learning schedule not found');
+        throw new ApiError(404, 'Schedule not found', ErrorCodes.NOT_FOUND);
       }
 
       // Soft delete by setting isActive to false
-      await prisma.learningSchedule.update({
-        where: { id: scheduleId },
+      await prisma.schedule.update({
+        where: {
+          id: scheduleId
+        },
         data: {
-          isActive: false,
-          updatedAt: new Date()
+          isActive: false
         }
       });
 
-      return true;
+      return { message: 'Schedule deleted successfully' };
     } catch (error) {
-      if (error instanceof ApiError) {
-        throw error;
-      }
-      console.error('[PREFERENCES] Error deleting learning schedule:', error);
-      throw new ApiError(500, 'Failed to delete learning schedule');
+      if (error instanceof ApiError) throw error;
+      throw new ApiError(500, 'Failed to delete schedule', ErrorCodes.DATABASE_ERROR);
     }
   }
 

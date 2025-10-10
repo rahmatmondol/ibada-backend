@@ -47,7 +47,7 @@ model User {
   notificationSettings UserNotificationSettings?
   pushTokens      PushNotificationToken[]
   preferences     UserPreferences?
-  learningSchedules LearningSchedule[]
+  learningSchedules Schedule[]
   screenTimeSettings ScreenTimeSettings?
   reminderPreferences ReminderPreferences?
   subscriptions   UserSubscription[]
@@ -348,21 +348,24 @@ model UserPreferences {
   @@map("user_preferences")
 }
 
-// Learning Schedule model
-model LearningSchedule {
+// Schedule model (can be used for learning, amol, or other scheduling needs)
+model Schedule {
   id               String   @id @default(cuid())
   userId           String   @map("user_id")
+  userAmolId       String?  @map("user_amol_id") // For Amol schedules
   scheduleType     String   @default("daily") @map("schedule_type") // 'daily' or 'weekly'
   startTime        String   @map("start_time")
   endTime          String   @map("end_time")
   dayOfWeek        Int?     @map("day_of_week") // 0-6 for weekly schedules
+  reminderTimes    String?  @map("reminder_times") // JSON array as string
+  timezone         String?  @default("UTC")
   isActive         Boolean  @default(true) @map("is_active")
   createdAt        DateTime @default(now()) @map("created_at")
   updatedAt        DateTime @updatedAt @map("updated_at")
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  @@map("learning_schedules")
+  @@map("schedules")
 }
 
 // Screen Time Settings model

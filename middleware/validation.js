@@ -498,6 +498,46 @@ const validateSchedule = [
 /**
  * Validation amol group creation
  */
+const validateAmolSchedule = [
+  param('userAmolId')
+    .trim()
+    .notEmpty()
+    .isLength({ min: 20, max: 30 })
+    .matches(/^c[a-z0-9]{24,}$/)
+    .withMessage('User Amol ID must be a valid CUID'),
+
+  body('scheduleType')
+    .notEmpty()
+    .isIn(['daily', 'weekly'])
+    .withMessage('Schedule type must be either "daily" or "weekly"'),
+
+  body('startTime')
+    .notEmpty()
+    .matches(/^([01]?[0-9]|2[0-3]):[0-5][0-9]$/)
+    .withMessage('Start time must be in HH:MM format (24-hour)'),
+
+  body('endTime')
+    .notEmpty()
+    .matches(/^([01]?[0-9]|2[0-3]):[0-5][0-9]$/)
+    .withMessage('End time must be in HH:MM format (24-hour)'),
+
+  body('dayOfWeek')
+    .optional()
+    .isInt({ min: 0, max: 6 })
+    .withMessage('Day of week must be an integer between 0-6 (0=Sunday, 6=Saturday)'),
+
+  body('timezone')
+    .optional()
+    .trim()
+    .isLength({ min: 1, max: 50 })
+    .withMessage('Timezone must be between 1 and 50 characters'),
+
+  validateRequest
+];
+
+/**
+ * Validation amol group creation
+ */
 const validateAmolGroup = [
   param('amolId')
     .trim()
@@ -536,5 +576,6 @@ module.exports = {
   validateAmolCompletion,
   validateAmolIncrement,
   validateSchedule,
+  validateAmolSchedule,
   validateAmolGroup
 };

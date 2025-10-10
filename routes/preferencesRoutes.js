@@ -3,7 +3,7 @@ const rateLimit = require('express-rate-limit');
 const preferencesController = require('../controllers/preferencesController');
 const { authenticateToken } = require('../middleware/auth');
 const { asyncHandler } = require('../middleware/errorHandler');
-const { validatePreferences, validateLearningSchedule, validateScreenTimeSettings, validateReminderPreferences } = require('../utils/validation');
+const { validatePreferences, validateSchedule, validateScreenTimeSettings, validateReminderPreferences } = require('../utils/validation');
 
 const router = express.Router();
 
@@ -58,7 +58,7 @@ router.get('/learning-schedules',
  */
 router.post('/learning-schedules', 
   authenticateToken,
-  validateLearningSchedule,
+  validateSchedule,
   preferencesRateLimit,
   asyncHandler(preferencesController.createLearningSchedule)
 );
@@ -70,7 +70,7 @@ router.post('/learning-schedules',
  */
 router.put('/learning-schedules/:scheduleId', 
   authenticateToken,
-  validateLearningSchedule,
+  validateSchedule,
   preferencesRateLimit,
   asyncHandler(preferencesController.updateLearningSchedule)
 );

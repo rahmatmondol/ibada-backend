@@ -647,6 +647,9 @@ class AmolService {
   /**
    * Create or update schedule for user Amol
    */
+  /**
+   * Set Amol schedule for a user
+   */
   async setAmolSchedule(userId, userAmolId, scheduleData) {
     try {
       // Verify user owns this UserAmol
@@ -661,47 +664,55 @@ class AmolService {
         throw new ApiError(404, 'User Amol not found', ErrorCodes.NOT_FOUND);
       }
 
-      const { scheduleType, reminderTimes } = scheduleData;
+      const { scheduleType, startTime, endTime, dayOfWeek, reminderTimes, timezone } = scheduleData;
 
       // Validate schedule data
-      if (!['daily', 'weekly', 'custom'].includes(scheduleType)) {
+      if (!['daily', 'weekly'].includes(scheduleType)) {
         throw new ApiError(400, 'Invalid schedule type', ErrorCodes.VALIDATION_ERROR);
       }
 
-      if (!Array.isArray(reminderTimes) || reminderTimes.length === 0) {
-        throw new ApiError(400, 'Reminder times must be a non-empty array', ErrorCodes.VALIDATION_ERROR);
-      }
-
-      // Check if schedule already exists
-      const existingSchedule = await prisma.userAmolSchedule.findFirst({
-        where: { userAmolId }
+      // Check if schedule already exists for this user and amol
+      const existingSchedule = await prisma.schedule.findFirst({
+        where: { 
+          userId,
+          userAmolId
+        }
       });
 
       let schedule;
       if (existingSchedule) {
         // Update existing schedule
-        schedule = await prisma.userAmolSchedule.update({
+        schedule = await prisma.schedule.update({
           where: { id: existingSchedule.id },
           data: {
             scheduleType,
-            reminderTimes: JSON.stringify(reminderTimes),
+            startTime,
+            endTime,
+            dayOfWeek: scheduleType === 'weekly' ? dayOfWeek : null,
+            timezone,
             isActive: true
           }
         });
       } else {
         // Create new schedule
-        schedule = await prisma.userAmolSchedule.create({
+        schedule = await prisma.schedule.create({
           data: {
+            userId,
             userAmolId,
             scheduleType,
-            reminderTimes: JSON.stringify(reminderTimes),
+            startTime,
+            endTime,
+            dayOfWeek: scheduleType === 'weekly' ? dayOfWeek : null,
+            timezone,
             isActive: true
           }
         });
       }
 
-      // Create reminder entries for the next 7 days
-      await this.createUpcomingReminders(schedule.id, reminderTimes);
+      // Create reminder entries for the next 7 days (only if reminderTimes provided)
+      if (reminderTimes && reminderTimes.length > 0) {
+        await this.createUpcomingReminders(schedule.id, reminderTimes);
+      }
 
       return schedule;
     } catch (error) {
@@ -715,19 +726,10 @@ class AmolService {
    */
   async getAmolSchedule(userId, userAmolId) {
     try {
-      const schedule = await prisma.userAmolSchedule.findFirst({
+      const schedule = await prisma.schedule.findFirst({
         where: {
-          userAmolId,
-          userAmol: {
-            userId
-          }
-        },
-        include: {
-          userAmol: {
-            include: {
-              amol: true
-            }
-          }
+          userId,
+          userAmolId
         }
       });
 
@@ -750,12 +752,10 @@ class AmolService {
    */
   async deleteAmolSchedule(userId, userAmolId) {
     try {
-      const schedule = await prisma.userAmolSchedule.findFirst({
+      const schedule = await prisma.schedule.findFirst({
         where: {
-          userAmolId,
-          userAmol: {
-            userId
-          }
+          userId,
+          userAmolId
         }
       });
 
@@ -769,7 +769,7 @@ class AmolService {
       });
 
       // Delete schedule
-      await prisma.userAmolSchedule.delete({
+      await prisma.schedule.delete({
         where: { id: schedule.id }
       });
 

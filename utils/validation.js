@@ -567,41 +567,62 @@ function validatePreferences(req, res, next) {
 }
 
 /**
- * Validate learning schedule data
+ * Validate schedule data
  */
-function validateLearningSchedule(req, res, next) {
-  try {
-    const { scheduleType, startTime, endTime, dayOfWeek } = req.body;
-    const errors = [];
+function validateSchedule(req, res, next) {
+  const { scheduleType, startTime, endTime, dayOfWeek } = req.body;
 
-    // Validate scheduleType
-    if (scheduleType && !['daily', 'weekly'].includes(scheduleType)) {
-      errors.push('Schedule type must be either "daily" or "weekly"');
-    }
-
-    // Validate startTime and endTime
-    if (startTime && !/^([01]?[0-9]|2[0-3]):[0-5][0-9] (AM|PM)$/i.test(startTime)) {
-      errors.push('Start time must be in format "HH:MM AM/PM"');
-    }
-    if (endTime && !/^([01]?[0-9]|2[0-3]):[0-5][0-9] (AM|PM)$/i.test(endTime)) {
-      errors.push('End time must be in format "HH:MM AM/PM"');
-    }
-
-    // Validate dayOfWeek for weekly schedules
-    if (scheduleType === 'weekly') {
-      if (dayOfWeek === undefined || dayOfWeek < 0 || dayOfWeek > 6) {
-        errors.push('Day of week must be a number between 0-6 for weekly schedules');
-      }
-    }
-
-    if (errors.length > 0) {
-      throw new ApiError(400, 'Validation failed', ErrorCodes.VALIDATION_ERROR, { errors });
-    }
-
-    next();
-  } catch (error) {
-    next(error);
+  // Validate schedule type
+  if (!scheduleType || !['daily', 'weekly'].includes(scheduleType)) {
+    return res.status(400).json({
+      success: false,
+      message: 'Schedule type is required and must be either "daily" or "weekly"'
+    });
   }
+
+  // Validate start time
+  if (!startTime || typeof startTime !== 'string') {
+    return res.status(400).json({
+      success: false,
+      message: 'Start time is required and must be a string in HH:MM format'
+    });
+  }
+
+  // Validate end time
+  if (!endTime || typeof endTime !== 'string') {
+    return res.status(400).json({
+      success: false,
+      message: 'End time is required and must be a string in HH:MM format'
+    });
+  }
+
+  // Validate time format (HH:MM)
+  const timeRegex = /^([0-1]?[0-9]|2[0-3]):[0-5][0-9]$/;
+  if (!timeRegex.test(startTime)) {
+    return res.status(400).json({
+      success: false,
+      message: 'Start time must be in HH:MM format (24-hour)'
+    });
+  }
+
+  if (!timeRegex.test(endTime)) {
+    return res.status(400).json({
+      success: false,
+      message: 'End time must be in HH:MM format (24-hour)'
+    });
+  }
+
+  // Validate day of week for weekly schedules
+  if (scheduleType === 'weekly') {
+    if (!dayOfWeek || !Number.isInteger(dayOfWeek) || dayOfWeek < 0 || dayOfWeek > 6) {
+      return res.status(400).json({
+        success: false,
+        message: 'Day of week is required for weekly schedules and must be an integer between 0-6 (0=Sunday, 6=Saturday)'
+      });
+    }
+  }
+
+  next();
 }
 
 /**
@@ -750,7 +771,7 @@ module.exports = {
   validatePrayerLog,
   validateLocation,
   validatePreferences,
-  validateLearningSchedule,
+  validateSchedule,
   validateScreenTimeSettings,
   validateReminderPreferences,
   validateSubscription,

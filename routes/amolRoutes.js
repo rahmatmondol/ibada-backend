@@ -3,7 +3,7 @@ const rateLimit = require('express-rate-limit');
 const amolController = require('../controllers/amolController');
 const { authenticateToken, requireAdmin, requireVerification } = require('../middleware/auth');
 const { uploadAmolImage, handleUploadError } = require('../middleware/upload');
-const { validateAmol, validateAmolCategory, validateAmolParticipation, validateAmolCompletion, validateAmolIncrement, validateAmolGroup } = require('../middleware/validation');
+const { validateAmol, validateAmolCategory, validateAmolParticipation, validateAmolCompletion, validateAmolIncrement, validateAmolSchedule, validateAmolGroup } = require('../middleware/validation');
 const { asyncHandler } = require('../middleware/errorHandler');
 
 const router = express.Router();
@@ -167,7 +167,7 @@ router.delete('/:id/leave',
 router.post('/:userAmolId/schedule',
   authenticateToken,
   requireVerification,
-  // validateSchedule,
+  validateAmolSchedule,
   amolRateLimit,
   asyncHandler(amolController.setAmolSchedule)
 );
@@ -181,6 +181,7 @@ router.get('/:userAmolId/schedule',
 router.put('/:userAmolId/schedule',
   authenticateToken,
   requireVerification,
+  validateAmolSchedule,
   amolRateLimit,
   asyncHandler(amolController.setAmolSchedule)
 );
