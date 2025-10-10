@@ -13,6 +13,7 @@ class AmolController {
   async getAmols(req, res, next) {
     try {
       const { page = 1, limit = 20, category, type, search, status } = req.query;
+      const userId = req.user?.id; // Get userId from authenticated user if available
 
       const amols = await amolService.getAmols({
         page: parseInt(page),
@@ -20,7 +21,8 @@ class AmolController {
         category,
         type,
         search,
-        status
+        status,
+        userId
       });
 
       res.json({
@@ -39,8 +41,9 @@ class AmolController {
   async getAmol(req, res, next) {
     try {
       const { id } = req.params;
+      const userId = req.user?.id; // Get userId from authenticated user if available
 
-      const amol = await amolService.getAmolById(id);
+      const amol = await amolService.getAmolById(id, userId);
 
       res.json({
         success: true,
@@ -222,12 +225,10 @@ class AmolController {
    */
   async getAvailableAmols(req, res, next) {
     try {
-      const { page = 1, limit = 20, category, type, search } = req.query;
+      const { category, type, search } = req.query;
       const userId = req.user.id;
 
       const amols = await amolService.getAvailableAmols({
-        page: parseInt(page),
-        limit: parseInt(limit),
         category,
         type,
         search,
@@ -673,6 +674,25 @@ class AmolController {
         success: true,
         message: 'User Amol groups retrieved successfully',
         data: groups
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * Get user's total points
+   */
+  async getUserPoints(req, res, next) {
+    try {
+      const userId = req.user.id;
+
+      const pointsData = await amolService.getUserPoints(userId);
+
+      res.json({
+        success: true,
+        message: 'User points retrieved successfully',
+        data: pointsData
       });
     } catch (error) {
       next(error);

@@ -142,6 +142,12 @@ router.get('/my-amols',
   asyncHandler(amolController.getUserAmols)
 );
 
+router.get('/my-points',
+  authenticateToken,
+  amolRateLimit,
+  asyncHandler(amolController.getUserPoints)
+);
+
 router.post('/:id/complete',
   authenticateToken,
   requireVerification,

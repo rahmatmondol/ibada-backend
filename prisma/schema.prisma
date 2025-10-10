@@ -25,6 +25,7 @@ model User {
   locationCountry String?   @map("location_country")
   timezone        String    @default("UTC")
   profilePicture  String?   @map("profile_picture")
+  totalPoints     Int       @default(0) @map("total_points")
   isVerified      Boolean   @default(false) @map("is_verified")
   isActive        Boolean   @default(true) @map("is_active")
   parentId        String?   @map("parent_id")

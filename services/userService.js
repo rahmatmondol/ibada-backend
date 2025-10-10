@@ -35,6 +35,7 @@ class UserService {
           parentId: true,
           createdAt: true,
           updatedAt: true,
+          totalPoints: true,
           parent: {
             select: {
               id: true,

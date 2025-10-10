@@ -12,7 +12,7 @@ class AmolService {
   /**
    * Get all Amols with pagination and filtering
    */
-  async getAmols({ page, limit, category, type, search, status }) {
+  async getAmols({ page, limit, category, type, search, status, userId }) {
     try {
       const where = {};
       
@@ -51,7 +51,17 @@ class AmolService {
             select: {
               userAmols: true
             }
-          }
+          },
+          ...(userId && {
+            wishlistItems: {
+              where: {
+                userId: userId
+              },
+              select: {
+                id: true
+              }
+            }
+          })
         },
         orderBy: {
           createdAt: 'desc'
@@ -64,7 +74,9 @@ class AmolService {
         amols: amols.map(amol => ({
           ...amol,
           imageUrl: amol.imageUrl ? generateImageUrl(amol.imageUrl) : null,
-          participantCount: amol._count.userAmols
+          participantCount: amol._count.userAmols,
+          inWishlist: userId ? amol.wishlistItems?.length > 0 : false,
+          wishlistItems: undefined // Remove from response
         })),
         pagination: {
           page,
@@ -81,7 +93,7 @@ class AmolService {
   /**
    * Get Amol by ID
    */
-  async getAmolById(amolId) {
+  async getAmolById(amolId, userId = null) {
     try {
       const amol = await prisma.amol.findUnique({
         where: { id: amolId },
@@ -97,7 +109,17 @@ class AmolService {
             select: {
               userAmols: true
             }
-          }
+          },
+          ...(userId && {
+            wishlistItems: {
+              where: {
+                userId: userId
+              },
+              select: {
+                id: true
+              }
+            }
+          })
         }
       });
 
@@ -105,10 +127,54 @@ class AmolService {
         throw new ApiError(404, 'Amol not found', ErrorCodes.NOT_FOUND);
       }
 
+      // Get related Amols from the same category
+      const relatedAmols = await prisma.amol.findMany({
+        where: {
+          categoryId: amol.categoryId,
+          id: { not: amolId }, // Exclude the current Amol
+          isActive: true
+        },
+        select: {
+          id: true,
+          title: true,
+          description: true,
+          imageUrl: true,
+          rewardPoints: true,
+          _count: {
+            select: {
+              userAmols: true
+            }
+          },
+          ...(userId && {
+            wishlistItems: {
+              where: {
+                userId: userId
+              },
+              select: {
+                id: true
+              }
+            }
+          })
+        },
+        take: 5, // Limit to 5 related Amols
+        orderBy: {
+          createdAt: 'desc'
+        }
+      });
+
       return {
         ...amol,
         imageUrl: amol.imageUrl ? generateImageUrl(amol.imageUrl) : null,
-        participantCount: amol._count.userAmols
+        participantCount: amol._count.userAmols,
+        inWishlist: userId ? amol.wishlistItems?.length > 0 : false,
+        wishlistItems: undefined, // Remove from response
+        relatedAmols: relatedAmols.map(relatedAmol => ({
+          ...relatedAmol,
+          imageUrl: relatedAmol.imageUrl ? generateImageUrl(relatedAmol.imageUrl) : null,
+          participantCount: relatedAmol._count.userAmols,
+          inWishlist: userId ? relatedAmol.wishlistItems?.length > 0 : false,
+          wishlistItems: undefined // Remove from response
+        }))
       };
     } catch (error) {
       if (error instanceof ApiError) throw error;
@@ -205,19 +271,19 @@ class AmolService {
    */
   async getCategories() {
     try {
-      const cacheKey = cacheKeys.amolCategories();
-      const cached = await redisUtils.get(cacheKey);
+      // const cacheKey = cacheKeys.amolCategories();
+      // const cached = await redisUtils.get(cacheKey);
       
-      if (cached) {
-        return cached;
-      }
+      // if (cached) {
+      //   return cached;
+      // }
 
       const categories = await prisma.amolCategory.findMany({
         where: { isActive: true },
         orderBy: { name: 'asc' }
       });
       
-      await redisUtils.set(cacheKey, categories, 3600); // Cache for 1 hour
+      // await redisUtils.set(cacheKey, categories, 3600); // Cache for 1 hour
       return categories;
     } catch (error) {
       console.error('Error fetching categories:', error);
@@ -259,6 +325,15 @@ class AmolService {
    */
   async deleteCategory(categoryId) {
     try {
+      // Check if category exists
+      const existingCategory = await prisma.amolCategory.findUnique({
+        where: { id: categoryId }
+      });
+
+      if (!existingCategory) {
+        throw new ApiError(404, 'Category not found', ErrorCodes.NOT_FOUND);
+      }
+
       // Check if category has associated Amols
       const amolCount = await prisma.amol.count({
         where: { categoryId }
@@ -272,6 +347,9 @@ class AmolService {
         where: { id: categoryId }
       });
 
+      // clear category cache
+      await redisUtils.del(cacheKeys.amolCategories());
+
       return true;
     } catch (error) {
       if (error instanceof ApiError) throw error;
@@ -282,7 +360,7 @@ class AmolService {
   /**
    * Get available Amols for user (not joined)
    */
-  async getAvailableAmols({ page, limit, category, type, search, userId }) {
+  async getAvailableAmols({ category, type, search, userId }) {
     try {
       const where = {
         isActive: true,
@@ -305,8 +383,6 @@ class AmolService {
 
       const amols = await prisma.amol.findMany({
         where,
-        skip: (page - 1) * limit,
-        take: limit,
         include: {
           category: {
             select: {
@@ -315,41 +391,38 @@ class AmolService {
               description: true
             }
           },
-          userAmols: {
-            where: { userId },
-            select: {
-              id: true,
-              isCompleted: true,
-              startedAt: true
-            }
-          },
           _count: {
             select: {
               userAmols: true
             }
-          }
+          },
+          ...(userId && {
+            wishlistItems: {
+              where: {
+                userId: userId
+              },
+              select: {
+                id: true
+              }
+            }
+          })
         },
         orderBy: {
           createdAt: 'desc'
         }
       });
 
-      const total = await prisma.amol.count({ where });
+      // Add inWishlist field and participantCount
+      const amolsWithWishlist = amols.map(amol => {
+        const { wishlistItems, _count, ...amolData } = amol;
+        return {
+          ...amolData,
+          participantCount: _count.userAmols,
+          inWishlist: userId ? (wishlistItems && wishlistItems.length > 0) : false
+        };
+      });
 
-      return {
-        amols: amols.map(amol => ({
-          ...amol,
-          imageUrl: amol.imageUrl ? generateImageUrl(amol.imageUrl) : null,
-          participantCount: amol._count.userAmols,
-          userParticipation: amol.userAmols[0] || null
-        })),
-        pagination: {
-          page,
-          limit,
-          total,
-          pages: Math.ceil(total / limit)
-        }
-      };
+      return amolsWithWishlist;
     } catch (error) {
       throw new ApiError(500, 'Failed to fetch available Amols', ErrorCodes.DATABASE_ERROR);
     }
@@ -430,8 +503,6 @@ class AmolService {
 
       const userAmols = await prisma.userAmol.findMany({
         where,
-        skip: (page - 1) * limit,
-        take: limit,
         include: {
           amol: {
             include: {
@@ -449,7 +520,6 @@ class AmolService {
             orderBy: {
               reminderTime: 'asc'
             },
-            take: 3
           }
         },
         orderBy: {
@@ -467,12 +537,6 @@ class AmolService {
             imageUrl: userAmol.amol.imageUrl ? generateImageUrl(userAmol.amol.imageUrl) : null
           }
         })),
-        pagination: {
-          page,
-          limit,
-          total,
-          pages: Math.ceil(total / limit)
-        }
       };
     } catch (error) {
       throw new ApiError(500, 'Failed to fetch user Amols', ErrorCodes.DATABASE_ERROR);
@@ -1466,6 +1530,63 @@ class AmolService {
     } catch (error) {
       if (error instanceof ApiError) throw error;
       throw new ApiError(500, 'Failed to increment progress', ErrorCodes.DATABASE_ERROR);
+    }
+  }
+
+  /**
+   * Get user's total points
+   */
+  async getUserPoints(userId) {
+    try {
+      const user = await prisma.user.findUnique({
+        where: { id: userId },
+        select: {
+          totalPoints: true,
+          userAmols: {
+            where: {
+              isCompleted: true
+            },
+            select: {
+              pointsEarned: true,
+              completedAt: true,
+              amol: {
+                select: {
+                  title: true,
+                  rewardPoints: true
+                }
+              }
+            },
+            orderBy: {
+              completedAt: 'desc'
+            }
+          }
+        }
+      });
+
+      if (!user) {
+        throw new ApiError(404, 'User not found', ErrorCodes.NOT_FOUND);
+      }
+
+      // Calculate additional statistics
+      const completedAmols = user.userAmols.length;
+      const totalEarned = user.userAmols.reduce((sum, userAmol) => sum + (userAmol.pointsEarned || 0), 0);
+      
+      // Get recent completions (last 5)
+      const recentCompletions = user.userAmols.slice(0, 5).map(userAmol => ({
+        amolTitle: userAmol.amol.title,
+        pointsEarned: userAmol.pointsEarned || userAmol.amol.rewardPoints,
+        completedAt: userAmol.completedAt
+      }));
+
+      return {
+        totalPoints: user.totalPoints,
+        completedAmols,
+        totalEarned,
+        recentCompletions
+      };
+    } catch (error) {
+      if (error instanceof ApiError) throw error;
+      throw new ApiError(500, 'Failed to get user points', ErrorCodes.DATABASE_ERROR);
     }
   }
 }
