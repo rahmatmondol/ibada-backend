@@ -18,7 +18,7 @@ const authRoutes = require('./routes/authRoutes');
 const userRoutes = require('./routes/userRoutes');
 const prayerRoutes = require('./routes/prayerRoutes');
 const notificationRoutes = require('./routes/notificationRoutes');
-const islamicToolsRoutes = require('./routes/islamicToolsRoutes');
+const tasbihRoutes = require('./routes/islamicToolsRoutes');
 const communityRoutes = require('./routes/communityRoutes');
 const preferencesRoutes = require('./routes/preferencesRoutes');
 const subscriptionRoutes = require('./routes/subscriptionRoutes');
@@ -119,12 +119,13 @@ app.use(`/api/${apiVersion}/auth`, authRoutes);
 app.use(`/api/${apiVersion}/users`, userRoutes);
 app.use(`/api/${apiVersion}/prayers`, prayerRoutes);
 app.use(`/api/${apiVersion}/notifications`, notificationRoutes);
-app.use(`/api/${apiVersion}/islamic-tools`, islamicToolsRoutes);
+app.use(`/api/${apiVersion}/tasbih`, tasbihRoutes);
 app.use(`/api/${apiVersion}/community`, communityRoutes);
 app.use(`/api/${apiVersion}/preferences`, preferencesRoutes);
 app.use(`/api/${apiVersion}/subscriptions`, subscriptionRoutes);
 app.use(`/api/${apiVersion}/ai-chat`, aiChatRoutes);
 app.use(`/api/${apiVersion}/amols`, amolRoutes);
+
 
 // Welcome route
 app.get('/', (req, res) => {

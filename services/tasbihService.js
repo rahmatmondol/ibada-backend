@@ -10,24 +10,97 @@ const prisma = getPrismaClient();
  */
 class TasbihService {
   /**
+   * Increment tasbih count for a specific list with session management
+   */
+  async incrementTasbih(userId, tasbihListId, count = 1) {
+    try {
+      // Get the tasbih list
+      const tasbihList = await this.getTasbihListById(userId, tasbihListId);
+      if (!tasbihList) {
+        throw new ApiError(404, 'Tasbih list not found', ErrorCodes.RECORD_NOT_FOUND);
+      }
+
+      // Get or create active session for this tasbih list
+      let activeSession = await this.getActiveSession(userId, tasbihListId);
+      
+      if (!activeSession) {
+        // Create new session
+        activeSession = await this.createSession(userId, tasbihListId, tasbihList.defaultCount);
+      }
+
+      // Calculate points earned
+      const pointsEarned = count * tasbihList.pointsPerCount;
+      const newCurrentCount = activeSession.currentCount + count;
+      const isCompleted = newCurrentCount >= activeSession.targetCount;
+
+      // Update session
+      const updatedSession = await prisma.tasbihSession.update({
+        where: { id: activeSession.id },
+        data: {
+          currentCount: newCurrentCount,
+          pointsEarned: activeSession.pointsEarned + pointsEarned,
+          isCompleted,
+          ...(isCompleted && { completedAt: new Date() })
+        }
+      });
+
+      // Update tasbih list total count
+      await prisma.tasbihList.update({
+        where: { id: tasbihListId },
+        data: {
+          totalCount: {
+            increment: count
+          }
+        }
+      });
+
+      // Update user's total points
+      await prisma.user.update({
+        where: { id: userId },
+        data: {
+          totalPoints: {
+            increment: pointsEarned
+          }
+        }
+      });
+
+      return {
+        tasbihList,
+        session: updatedSession,
+        countIncremented: count,
+        pointsEarned,
+        isSessionCompleted: isCompleted,
+        message: `Incremented ${tasbihList.name} by ${count}. Current: ${newCurrentCount}/${activeSession.targetCount}. Earned ${pointsEarned} points.${isCompleted ? ' Session completed!' : ''}`
+      };
+    } catch (error) {
+      console.error('[ERROR] Increment tasbih failed:', error);
+      throw error;
+    }
+  }
+
+  /**
    * Create a new tasbih session
    */
-  async createSession(userId, { tasbihName, targetCount }) {
+  async createSession(userId, tasbihListId, targetCount = 33) {
     try {
-      // End any existing active session
-      await this.endActiveSession(userId);
-      
+      const tasbihList = await this.getTasbihListById(userId, tasbihListId);
+      if (!tasbihList) {
+        throw new ApiError(404, 'Tasbih list not found', ErrorCodes.RECORD_NOT_FOUND);
+      }
+
       const session = await prisma.tasbihSession.create({
         data: {
           userId,
-          tasbihName,
-          targetCount,
+          tasbihListId,
+          tasbihName: tasbihList.name,
+          targetCount: targetCount || tasbihList.defaultCount,
           currentCount: 0,
+          pointsEarned: 0,
           isCompleted: false
         }
       });
-      
-      console.log('[TASBIH] Session created', userId, { tasbihName, targetCount });
+
+      console.log('[TASBIH] Session created', userId, { sessionId: session.id, tasbihListId });
       
       return session;
     } catch (error) {
@@ -37,47 +110,21 @@ class TasbihService {
   }
 
   /**
-   * End active session (mark as completed or inactive)
+   * Get active session for a tasbih list
    */
-  async endActiveSession(userId) {
-    try {
-      const activeSession = await prisma.tasbihSession.findFirst({
-        where: {
-          userId,
-          isCompleted: false
-        },
-        orderBy: {
-          createdAt: 'desc'
-        }
-      });
-      
-      if (activeSession) {
-        await prisma.tasbihSession.update({
-          where: { id: activeSession.id },
-          data: { isCompleted: true }
-        });
-      }
-    } catch (error) {
-      console.error('[ERROR] End active session failed:', error);
-      // Don't throw error as this is not critical
-    }
-  }
-
-  /**
-   * Get active tasbih session
-   */
-  async getActiveSession(userId) {
+  async getActiveSession(userId, tasbihListId) {
     try {
       const session = await prisma.tasbihSession.findFirst({
         where: {
           userId,
+          tasbihListId,
           isCompleted: false
         },
         orderBy: {
           createdAt: 'desc'
         }
       });
-      
+
       return session;
     } catch (error) {
       console.error('[ERROR] Get active session failed:', error);
@@ -86,440 +133,238 @@ class TasbihService {
   }
 
   /**
-   * Update tasbih count
+   * Get user's tasbih sessions
    */
-  async updateCount(userId, sessionId, { count, increment }) {
+  async getUserSessions(userId, { limit = 20, offset = 0, tasbihListId } = {}) {
     try {
-      const session = await prisma.tasbihSession.findFirst({
-        where: {
-          id: sessionId,
-          userId
-        }
+      const whereClause = {
+        userId,
+        ...(tasbihListId && { tasbihListId })
+      };
+
+      const sessions = await prisma.tasbihSession.findMany({
+        where: whereClause,
+        include: {
+          tasbihList: {
+            select: {
+              id: true,
+              name: true,
+              isSystemList: true
+            }
+          }
+        },
+        orderBy: {
+          createdAt: 'desc'
+        },
+        take: limit,
+        skip: offset
       });
-      
-      if (!session) {
-        throw new ApiError(404, 'Tasbih session not found', ErrorCodes.RECORD_NOT_FOUND);
-      }
-      
-      if (session.isCompleted) {
-        throw new ApiError(400, 'Cannot update completed session');
-      }
-      
-      let newCount;
-      if (count !== undefined) {
-        newCount = Math.max(0, count); // Ensure count is not negative
-      } else {
-        newCount = Math.max(0, session.currentCount + increment);
-      }
-      
-      // Check if target is reached
-      const isCompleted = newCount >= session.targetCount;
-      
-      const updatedSession = await prisma.tasbihSession.update({
-        where: { id: sessionId },
-        data: {
-          currentCount: newCount,
-          isCompleted
-        }
-      });
-      
-      console.log('[TASBIH] Count updated', userId, { 
-        sessionId, 
-        newCount, 
-        isCompleted 
-      });
-      
-      return updatedSession;
+
+      return sessions;
     } catch (error) {
-      console.error('[ERROR] Update tasbih count failed:', error);
+      console.error('[ERROR] Get user sessions failed:', error);
       throw error;
     }
   }
 
   /**
-   * Complete tasbih session
+   * Reset/Complete current session
    */
   async completeSession(userId, sessionId) {
     try {
       const session = await prisma.tasbihSession.findFirst({
         where: {
           id: sessionId,
-          userId
+          userId,
+          isCompleted: false
         }
       });
-      
+
       if (!session) {
-        throw new ApiError(404, 'Tasbih session not found', ErrorCodes.RECORD_NOT_FOUND);
+        throw new ApiError(404, 'Active session not found', ErrorCodes.RECORD_NOT_FOUND);
       }
-      
+
       const updatedSession = await prisma.tasbihSession.update({
         where: { id: sessionId },
         data: {
           isCompleted: true,
-          currentCount: Math.max(session.currentCount, session.targetCount)
+          completedAt: new Date()
         }
       });
-      
+
       console.log('[TASBIH] Session completed', userId, { sessionId });
       
       return updatedSession;
     } catch (error) {
-      console.error('[ERROR] Complete tasbih session failed:', error);
+      console.error('[ERROR] Complete session failed:', error);
       throw error;
     }
   }
 
   /**
-   * Reset tasbih session
+   * Get user's tasbih lists
    */
-  async resetSession(userId, sessionId) {
+  async getTasbihLists(userId, { includeSystem = true } = {}) {
     try {
-      const session = await prisma.tasbihSession.findFirst({
+      const whereClause = {
+        OR: [
+          { userId },
+          ...(includeSystem ? [{ isSystemList: true }] : [])
+        ],
+        isActive: true
+      };
+
+      const lists = await prisma.tasbihList.findMany({
+        where: whereClause,
+        orderBy: [
+          { isSystemList: 'desc' }, // System lists first
+          { createdAt: 'desc' }
+        ]
+      });
+
+      console.log('[TASBIH] Lists retrieved', userId, { count: lists.length });
+      
+      return lists;
+    } catch (error) {
+      console.error('[ERROR] Get tasbih lists failed:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Get tasbih list by ID
+   */
+  async getTasbihListById(userId, listId) {
+    try {
+      const list = await prisma.tasbihList.findFirst({
         where: {
-          id: sessionId,
-          userId
+          id: listId,
+          OR: [
+            { userId },
+            { isSystemList: true }
+          ],
+          isActive: true
         }
       });
+
+      return list;
+    } catch (error) {
+      console.error('[ERROR] Get tasbih list by ID failed:', error);
+      throw error;
+    }
+  }
+  /**
+   * Create a new tasbih list
+   */
+  async createTasbihList(userId, listData) {
+    try {
+      const { name, defaultCount, targetCount, pointsPerCount } = listData;
       
-      if (!session) {
-        throw new ApiError(404, 'Tasbih session not found', ErrorCodes.RECORD_NOT_FOUND);
+      if (!name) {
+        throw new ApiError(400, 'Tasbih list name is required', ErrorCodes.VALIDATION_ERROR);
       }
-      
-      const updatedSession = await prisma.tasbihSession.update({
-        where: { id: sessionId },
+
+      const tasbihList = await prisma.tasbihList.create({
         data: {
-          currentCount: 0,
-          isCompleted: false
-        }
-      });
-      
-      console.log('[TASBIH] Session reset', userId, { sessionId });
-      
-      return updatedSession;
-    } catch (error) {
-      console.error('[ERROR] Reset tasbih session failed:', error);
-      throw error;
-    }
-  }
-
-  /**
-   * Get tasbih session history
-   */
-  async getSessionHistory(userId, { page, limit, startDate, endDate, completed }) {
-    try {
-      const where = {
-        userId
-      };
-      
-      if (startDate || endDate) {
-        where.sessionDate = {};
-        if (startDate) where.sessionDate.gte = new Date(startDate);
-        if (endDate) where.sessionDate.lte = new Date(endDate);
-      }
-      
-      if (completed !== undefined) {
-        where.isCompleted = completed;
-      }
-      
-      const [sessions, totalCount] = await Promise.all([
-        prisma.tasbihSession.findMany({
-          where,
-          orderBy: {
-            sessionDate: 'desc'
-          },
-          skip: (page - 1) * limit,
-          take: limit
-        }),
-        prisma.tasbihSession.count({ where })
-      ]);
-      
-      return {
-        sessions,
-        pagination: {
-          page,
-          limit,
-          totalCount,
-          totalPages: Math.ceil(totalCount / limit)
-        }
-      };
-    } catch (error) {
-      console.error('[ERROR] Get session history failed:', error);
-      throw error;
-    }
-  }
-
-  /**
-   * Get tasbih statistics
-   */
-  async getStats(userId, period) {
-    try {
-      const now = new Date();
-      let startDate;
-      
-      switch (period) {
-        case 'week':
-          startDate = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
-          break;
-        case 'month':
-          startDate = new Date(now.getFullYear(), now.getMonth(), 1);
-          break;
-        case 'year':
-          startDate = new Date(now.getFullYear(), 0, 1);
-          break;
-        default:
-          startDate = new Date(now.getFullYear(), now.getMonth(), 1);
-      }
-      
-      const sessions = await prisma.tasbihSession.findMany({
-        where: {
           userId,
-          sessionDate: {
-            gte: startDate
-          }
+          name,
+          defaultCount: defaultCount || 100,
+          targetCount: targetCount || null,
+          totalCount: 0,
+          pointsPerCount: pointsPerCount || 1,
+          isSystemList: false,
+          isActive: true
         }
       });
+
+      console.log('[TASBIH] Tasbih list created', userId, { listId: tasbihList.id });
       
-      const totalSessions = sessions.length;
-      const completedSessions = sessions.filter(s => s.isCompleted).length;
-      const totalCount = sessions.reduce((sum, s) => sum + s.currentCount, 0);
-      const averageCount = totalSessions > 0 ? Math.round(totalCount / totalSessions) : 0;
-      
-      // Most used tasbih names
-      const tasbihCounts = {};
-      sessions.forEach(session => {
-        tasbihCounts[session.tasbihName] = (tasbihCounts[session.tasbihName] || 0) + 1;
-      });
-      
-      const mostUsedTasbihs = Object.entries(tasbihCounts)
-        .sort(([,a], [,b]) => b - a)
-        .slice(0, 5)
-        .map(([name, count]) => ({ name, count }));
-      
-      return {
-        totalSessions,
-        completedSessions,
-        completionRate: totalSessions > 0 ? Math.round((completedSessions / totalSessions) * 100) : 0,
-        totalCount,
-        averageCount,
-        mostUsedTasbihs,
-        period,
-        startDate,
-        endDate: now
-      };
+      return tasbihList;
     } catch (error) {
-      console.error('[ERROR] Get tasbih stats failed:', error);
+      console.error('[ERROR] Create tasbih list failed:', error);
       throw error;
     }
   }
 
-  /**
-   * Get popular tasbih names
-   */
-  async getPopularTasbihs(limit) {
-    try {
-      const sessions = await prisma.tasbihSession.groupBy({
-        by: ['tasbihName'],
-        _count: {
-          tasbihName: true
-        },
-        orderBy: {
-          _count: {
-            tasbihName: 'desc'
-          }
-        },
-        take: limit
-      });
-      
-      return sessions.map(session => ({
-        name: session.tasbihName,
-        count: session._count.tasbihName
-      }));
-    } catch (error) {
-      console.error('[ERROR] Get popular tasbihs failed:', error);
-      throw error;
-    }
-  }
+
 
   /**
-   * Get tasbih session by ID
+   * Update a tasbih list
    */
-  async getSessionById(userId, sessionId) {
+  async updateTasbihList(userId, listId, updateData) {
     try {
-      const session = await prisma.tasbihSession.findFirst({
+      const { name, defaultCount, targetCount, pointsPerCount, isActive } = updateData;
+      
+      // Check if list exists and belongs to user (or is system list)
+      const existingList = await prisma.tasbihList.findFirst({
         where: {
-          id: sessionId,
-          userId
+          id: listId,
+          OR: [
+            { userId },
+            { isSystemList: true }
+          ]
+        }
+      });
+
+      if (!existingList) {
+        throw new ApiError(404, 'Tasbih list not found', ErrorCodes.RECORD_NOT_FOUND);
+      }
+
+      // System lists can only be activated/deactivated
+      if (existingList.isSystemList && (name || defaultCount || targetCount || pointsPerCount)) {
+        throw new ApiError(403, 'Cannot modify system tasbih lists', ErrorCodes.FORBIDDEN);
+      }
+
+      const updatedList = await prisma.tasbihList.update({
+        where: { id: listId },
+        data: {
+          ...(name && { name }),
+          ...(defaultCount && { defaultCount }),
+          ...(targetCount !== undefined && { targetCount }),
+          ...(pointsPerCount && { pointsPerCount }),
+          ...(isActive !== undefined && { isActive })
+        }
+      });
+
+      console.log('[TASBIH] Tasbih list updated', userId, { listId });
+      
+      return updatedList;
+    } catch (error) {
+      console.error('[ERROR] Update tasbih list failed:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Delete a tasbih list
+   */
+  async deleteTasbihList(userId, listId) {
+    try {
+      // Check if list exists and belongs to user
+      const list = await prisma.tasbihList.findFirst({
+        where: {
+          id: listId,
+          userId,
+          isSystemList: false,
+          isActive: true
         }
       });
       
-      if (!session) {
-        throw new ApiError(404, 'Tasbih session not found', ErrorCodes.RECORD_NOT_FOUND);
+      if (!list) {
+        throw new ApiError(404, 'Tasbih list not found or cannot be deleted', ErrorCodes.RECORD_NOT_FOUND);
       }
       
-      return session;
-    } catch (error) {
-      console.error('[ERROR] Get session by ID failed:', error);
-      throw error;
-    }
-  }
-
-  /**
-   * Delete tasbih session
-   */
-  async deleteSession(userId, sessionId) {
-    try {
-      const session = await prisma.tasbihSession.findFirst({
-        where: {
-          id: sessionId,
-          userId
-        }
+      // Soft delete by setting isActive to false
+      await prisma.tasbihList.update({
+        where: { id: listId },
+        data: { isActive: false }
       });
       
-      if (!session) {
-        throw new ApiError(404, 'Tasbih session not found', ErrorCodes.RECORD_NOT_FOUND);
-      }
+      console.log('[TASBIH] List deleted', userId, { listId });
       
-      await prisma.tasbihSession.delete({
-        where: { id: sessionId }
-      });
-      
-      console.log('[TASBIH] Session deleted', userId, { sessionId });
+      return true;
     } catch (error) {
-      console.error('[ERROR] Delete tasbih session failed:', error);
-      throw error;
-    }
-  }
-
-  /**
-   * Get tasbih templates/presets
-   */
-  async getTemplates() {
-    try {
-      // Common Islamic dhikr with their traditional counts
-      const templates = [
-        {
-          name: 'سُبْحَانَ اللهِ (Subhan Allah)',
-          transliteration: 'Subhan Allah',
-          translation: 'Glory be to Allah',
-          targetCount: 33,
-          category: 'Tasbih'
-        },
-        {
-          name: 'الْحَمْدُ للهِ (Alhamdulillah)',
-          transliteration: 'Alhamdulillah',
-          translation: 'All praise is due to Allah',
-          targetCount: 33,
-          category: 'Tahmid'
-        },
-        {
-          name: 'اللهُ أَكْبَرُ (Allahu Akbar)',
-          transliteration: 'Allahu Akbar',
-          translation: 'Allah is the Greatest',
-          targetCount: 34,
-          category: 'Takbir'
-        },
-        {
-          name: 'لَا إِلَهَ إِلَّا اللهُ (La ilaha illa Allah)',
-          transliteration: 'La ilaha illa Allah',
-          translation: 'There is no god but Allah',
-          targetCount: 100,
-          category: 'Tahlil'
-        },
-        {
-          name: 'أَسْتَغْفِرُ اللهَ (Astaghfirullah)',
-          transliteration: 'Astaghfirullah',
-          translation: 'I seek forgiveness from Allah',
-          targetCount: 100,
-          category: 'Istighfar'
-        },
-        {
-          name: 'صَلَّى اللهُ عَلَيْهِ وَسَلَّمَ (Salawat)',
-          transliteration: 'Sallallahu alayhi wa sallam',
-          translation: 'May Allah bless him and grant him peace',
-          targetCount: 100,
-          category: 'Salawat'
-        },
-        {
-          name: 'لَا حَوْلَ وَلَا قُوَّةَ إِلَّا بِاللهِ (La hawla wa la quwwata illa billah)',
-          transliteration: 'La hawla wa la quwwata illa billah',
-          translation: 'There is no power except with Allah',
-          targetCount: 100,
-          category: 'Dhikr'
-        }
-      ];
-      
-      return templates;
-    } catch (error) {
-      console.error('[ERROR] Get tasbih templates failed:', error);
-      throw error;
-    }
-  }
-
-  /**
-   * Get user's tasbih achievements
-   */
-  async getAchievements(userId) {
-    try {
-      const stats = await this.getStats(userId, 'year');
-      const achievements = [];
-      
-      // Define achievement criteria
-      const achievementCriteria = [
-        {
-          id: 'first_session',
-          title: 'First Steps',
-          description: 'Complete your first tasbih session',
-          icon: '🌟',
-          criteria: stats.completedSessions >= 1
-        },
-        {
-          id: 'consistent_week',
-          title: 'Weekly Warrior',
-          description: 'Complete 7 tasbih sessions',
-          icon: '📿',
-          criteria: stats.completedSessions >= 7
-        },
-        {
-          id: 'hundred_club',
-          title: 'Hundred Club',
-          description: 'Reach 100 total dhikr count',
-          icon: '💯',
-          criteria: stats.totalCount >= 100
-        },
-        {
-          id: 'thousand_milestone',
-          title: 'Thousand Milestone',
-          description: 'Reach 1000 total dhikr count',
-          icon: '🏆',
-          criteria: stats.totalCount >= 1000
-        },
-        {
-          id: 'perfect_month',
-          title: 'Perfect Month',
-          description: 'Complete 30 tasbih sessions',
-          icon: '🌙',
-          criteria: stats.completedSessions >= 30
-        },
-        {
-          id: 'dedication_master',
-          title: 'Dedication Master',
-          description: 'Complete 100 tasbih sessions',
-          icon: '👑',
-          criteria: stats.completedSessions >= 100
-        }
-      ];
-      
-      achievementCriteria.forEach(achievement => {
-        achievements.push({
-          ...achievement,
-          unlocked: achievement.criteria,
-          unlockedAt: achievement.criteria ? new Date() : null
-        });
-      });
-      
-      return achievements;
-    } catch (error) {
-      console.error('[ERROR] Get tasbih achievements failed:', error);
+      console.error('[ERROR] Delete tasbih list failed:', error);
       throw error;
     }
   }

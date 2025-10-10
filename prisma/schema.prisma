@@ -39,6 +39,7 @@ model User {
   prayerLogs      PrayerLog[]
   qiblaLocations  QiblaLocation[]
   tasbihSessions  TasbihSession[]
+  tasbihLists     TasbihList[]        @relation("UserTasbihLists")
   userDuas        UserDua[]
   communityPosts  CommunityPost[]
   postComments    PostComment[]
@@ -159,19 +160,44 @@ model QiblaLocation {
   @@map("qibla_locations")
 }
 
+// Tasbih List model (for custom tasbih lists)
+model TasbihList {
+  id              String    @id @default(cuid())
+  userId          String?   @map("user_id") // null for system/default lists
+  name            String
+  defaultCount    Int       @default(33) @map("default_count") // Default count per session
+  targetCount     Int?      @map("target_count") // Optional target count for goals
+  totalCount      Int       @default(0) @map("total_count") // Total accumulated count across all sessions
+  pointsPerCount  Int       @default(1) @map("points_per_count")
+  isSystemList    Boolean   @default(false) @map("is_system_list") // true for default Islamic dhikr
+  isActive        Boolean   @default(true) @map("is_active")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  // Relations
+  user            User?             @relation("UserTasbihLists", fields: [userId], references: [id], onDelete: Cascade)
+  sessions        TasbihSession[]
+
+  @@map("tasbih_lists")
+}
+
 // Tasbih Session model
 model TasbihSession {
-  id           String    @id @default(cuid())
-  userId       String    @map("user_id")
-  tasbihName   String    @map("tasbih_name")
-  targetCount  Int       @default(33) @map("target_count")
-  currentCount Int       @default(0) @map("current_count")
-  isCompleted  Boolean   @default(false) @map("is_completed")
-  sessionDate  DateTime  @default(now()) @map("session_date")
-  createdAt    DateTime  @default(now()) @map("created_at")
-  updatedAt    DateTime  @updatedAt @map("updated_at")
+  id           String     @id @default(cuid())
+  userId       String     @map("user_id")
+  tasbihListId String?    @map("tasbih_list_id")
+  tasbihName   String     @map("tasbih_name") // Keep for backward compatibility
+  targetCount  Int        @default(33) @map("target_count")
+  currentCount Int        @default(0) @map("current_count")
+  pointsEarned Int        @default(0) @map("points_earned")
+  isCompleted  Boolean    @default(false) @map("is_completed")
+  sessionDate  DateTime   @default(now()) @map("session_date")
+  completedAt  DateTime?  @map("completed_at")
+  createdAt    DateTime   @default(now()) @map("created_at")
+  updatedAt    DateTime   @updatedAt @map("updated_at")
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tasbihList  TasbihList? @relation(fields: [tasbihListId], references: [id], onDelete: SetNull)
 
   @@map("tasbih_sessions")
 }

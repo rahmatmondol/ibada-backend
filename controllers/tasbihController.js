@@ -7,17 +7,147 @@ const { ApiError } = require('../utils/apiError');
  */
 class TasbihController {
   /**
-   * Get user's tasbih sessions
+   * Increment tasbih count for a specific list
    */
-  async getTasbihSessions(req, res, next) {
+  async incrementTasbih(req, res, next) {
     try {
       const userId = req.user.id;
-      const { page = 1, limit = 20, status } = req.query;
+      const { tasbihListId, count = 1 } = req.body;
+      
+      if (!tasbihListId) {
+        throw new ApiError(400, 'Tasbih list ID is required');
+      }
+      
+      const result = await tasbihService.incrementTasbih(userId, tasbihListId, parseInt(count));
+      
+      res.json({
+        success: true,
+        message: 'Tasbih count incremented successfully',
+        data: result
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * Get user's tasbih lists
+   */
+  async getTasbihLists(req, res, next) {
+    try {
+      const userId = req.user.id;
+      const { includeSystem = true } = req.query;
+      
+      const lists = await tasbihService.getTasbihLists(userId, {
+        includeSystem: includeSystem === 'true'
+      });
+      
+      res.json({
+        success: true,
+        message: 'Tasbih lists retrieved successfully',
+        data: lists
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * Create a new custom tasbih list
+   */
+  async createTasbihList(req, res, next) {
+    try {
+      const userId = req.user.id;
+      const listData = req.body;
+      
+      const list = await tasbihService.createTasbihList(userId, listData);
+      
+      res.status(201).json({
+        success: true,
+        message: 'Tasbih list created successfully',
+        data: list
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * Get specific tasbih list by ID
+   */
+  async getTasbihListById(req, res, next) {
+    try {
+      const userId = req.user.id;
+      const { listId } = req.params;
+      
+      const list = await tasbihService.getTasbihListById(userId, listId);
+      
+      if (!list) {
+        throw new ApiError(404, 'Tasbih list not found');
+      }
+      
+      res.json({
+        success: true,
+        message: 'Tasbih list retrieved successfully',
+        data: list
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * Update custom tasbih list
+   */
+  async updateTasbihList(req, res, next) {
+    try {
+      const userId = req.user.id;
+      const { listId } = req.params;
+      const updateData = req.body;
+      
+      const list = await tasbihService.updateTasbihList(userId, listId, updateData);
+      
+      res.json({
+        success: true,
+        message: 'Tasbih list updated successfully',
+        data: list
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * Delete custom tasbih list
+   */
+  async deleteTasbihList(req, res, next) {
+    try {
+      const userId = req.user.id;
+      const { listId } = req.params;
+      
+      await tasbihService.deleteTasbihList(userId, listId);
+      
+      res.json({
+        success: true,
+        message: 'Tasbih list deleted successfully'
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * Get user's tasbih sessions
+   */
+  async getUserSessions(req, res, next) {
+    try {
+      const userId = req.user.id;
+      const { limit = 20, offset = 0, tasbihListId } = req.query;
       
       const sessions = await tasbihService.getUserSessions(userId, {
-        page: parseInt(page),
         limit: parseInt(limit),
-        status
+        offset: parseInt(offset),
+        tasbihListId
       });
       
       res.json({
@@ -31,182 +161,7 @@ class TasbihController {
   }
 
   /**
-   * Create a new tasbih session
-   */
-  async createTasbihSession(req, res, next) {
-    try {
-      const userId = req.user.id;
-      const { tasbihName, targetCount = 33 } = req.body;
-      
-      if (!tasbihName) {
-        throw new ApiError(400, 'Tasbih name is required');
-      }
-      
-      const session = await tasbihService.createSession(userId, {
-        tasbihName,
-        targetCount: parseInt(targetCount)
-      });
-      
-      res.status(201).json({
-        success: true,
-        message: 'Tasbih session created successfully',
-        data: session
-      });
-    } catch (error) {
-      next(error);
-    }
-  }
-
-  /**
-   * Get specific tasbih session
-   */
-  async getTasbihSession(req, res, next) {
-    try {
-      const userId = req.user.id;
-      const { id } = req.params;
-      
-      const session = await tasbihService.getSessionById(userId, id);
-      
-      if (!session) {
-        throw new ApiError(404, 'Tasbih session not found');
-      }
-      
-      res.json({
-        success: true,
-        message: 'Tasbih session retrieved successfully',
-        data: session
-      });
-    } catch (error) {
-      next(error);
-    }
-  }
-
-  /**
-   * Update tasbih session
-   */
-  async updateTasbihSession(req, res, next) {
-    try {
-      const userId = req.user.id;
-      const { id } = req.params;
-      const updateData = req.body;
-      
-      const session = await tasbihService.updateSession(userId, id, updateData);
-      
-      res.json({
-        success: true,
-        message: 'Tasbih session updated successfully',
-        data: session
-      });
-    } catch (error) {
-      next(error);
-    }
-  }
-
-  /**
-   * Delete tasbih session
-   */
-  async deleteTasbihSession(req, res, next) {
-    try {
-      const userId = req.user.id;
-      const { id } = req.params;
-      
-      await tasbihService.deleteSession(userId, id);
-      
-      res.json({
-        success: true,
-        message: 'Tasbih session deleted successfully'
-      });
-    } catch (error) {
-      next(error);
-    }
-  }
-
-  /**
-   * Increment tasbih count
-   */
-  async incrementTasbihCount(req, res, next) {
-    try {
-      const userId = req.user.id;
-      const { id } = req.params;
-      const { increment = 1 } = req.body;
-      
-      const session = await tasbihService.incrementCount(userId, id, increment);
-      
-      res.json({
-        success: true,
-        message: 'Tasbih count incremented successfully',
-        data: session
-      });
-    } catch (error) {
-      next(error);
-    }
-  }
-
-  /**
-   * Reset tasbih count
-   */
-  async resetTasbihCount(req, res, next) {
-    try {
-      const userId = req.user.id;
-      const { id } = req.params;
-      
-      const session = await tasbihService.resetCount(userId, id);
-      
-      res.json({
-        success: true,
-        message: 'Tasbih count reset successfully',
-        data: session
-      });
-    } catch (error) {
-      next(error);
-    }
-  }
-
-  /**
-   * Get active tasbih session
-   */
-  async getActiveSession(req, res, next) {
-    try {
-      const userId = req.user.id;
-      
-      const session = await tasbihService.getActiveSession(userId);
-      
-      res.json({
-        success: true,
-        message: session ? 'Active session found' : 'No active session',
-        data: session
-      });
-    } catch (error) {
-      next(error);
-    }
-  }
-
-  /**
-   * Update tasbih count
-   */
-  async updateCount(req, res, next) {
-    try {
-      const userId = req.user.id;
-      const { sessionId } = req.params;
-      const { count, increment = 1 } = req.body;
-      
-      const session = await tasbihService.updateCount(userId, sessionId, {
-        count: count !== undefined ? parseInt(count) : undefined,
-        increment: parseInt(increment)
-      });
-      
-      res.json({
-        success: true,
-        message: 'Tasbih count updated successfully',
-        data: session
-      });
-    } catch (error) {
-      next(error);
-    }
-  }
-
-  /**
-   * Complete tasbih session
+   * Complete current session
    */
   async completeSession(req, res, next) {
     try {
@@ -217,7 +172,7 @@ class TasbihController {
       
       res.json({
         success: true,
-        message: 'Tasbih session completed successfully',
+        message: 'Session completed successfully',
         data: session
       });
     } catch (error) {
@@ -226,165 +181,19 @@ class TasbihController {
   }
 
   /**
-   * Reset tasbih session
+   * Get active session for a tasbih list
    */
-  async resetSession(req, res, next) {
+  async getActiveSession(req, res, next) {
     try {
       const userId = req.user.id;
-      const { sessionId } = req.params;
+      const { tasbihListId } = req.params;
       
-      const session = await tasbihService.resetSession(userId, sessionId);
+      const session = await tasbihService.getActiveSession(userId, tasbihListId);
       
       res.json({
         success: true,
-        message: 'Tasbih session reset successfully',
+        message: session ? 'Active session found' : 'No active session',
         data: session
-      });
-    } catch (error) {
-      next(error);
-    }
-  }
-
-  /**
-   * Get tasbih session history
-   */
-  async getSessionHistory(req, res, next) {
-    try {
-      const userId = req.user.id;
-      const { page = 1, limit = 20, startDate, endDate, completed } = req.query;
-      
-      const history = await tasbihService.getSessionHistory(userId, {
-        page: parseInt(page),
-        limit: parseInt(limit),
-        startDate,
-        endDate,
-        completed: completed !== undefined ? completed === 'true' : undefined
-      });
-      
-      res.json({
-        success: true,
-        message: 'Tasbih session history retrieved successfully',
-        data: history
-      });
-    } catch (error) {
-      next(error);
-    }
-  }
-
-  /**
-   * Get tasbih statistics
-   */
-  async getStats(req, res, next) {
-    try {
-      const userId = req.user.id;
-      const { period = 'month' } = req.query;
-      
-      const stats = await tasbihService.getStats(userId, period);
-      
-      res.json({
-        success: true,
-        message: 'Tasbih statistics retrieved successfully',
-        data: stats
-      });
-    } catch (error) {
-      next(error);
-    }
-  }
-
-  /**
-   * Get popular tasbih names
-   */
-  async getPopularTasbihs(req, res, next) {
-    try {
-      const { limit = 10 } = req.query;
-      
-      const popular = await tasbihService.getPopularTasbihs(parseInt(limit));
-      
-      res.json({
-        success: true,
-        message: 'Popular tasbihs retrieved successfully',
-        data: {
-          tasbihs: popular
-        }
-      });
-    } catch (error) {
-      next(error);
-    }
-  }
-
-  /**
-   * Get tasbih session by ID
-   */
-  async getSessionById(req, res, next) {
-    try {
-      const userId = req.user.id;
-      const { sessionId } = req.params;
-      
-      const session = await tasbihService.getSessionById(userId, sessionId);
-      
-      res.json({
-        success: true,
-        message: 'Tasbih session retrieved successfully',
-        data: session
-      });
-    } catch (error) {
-      next(error);
-    }
-  }
-
-  /**
-   * Delete tasbih session
-   */
-  async deleteSession(req, res, next) {
-    try {
-      const userId = req.user.id;
-      const { sessionId } = req.params;
-      
-      await tasbihService.deleteSession(userId, sessionId);
-      
-      res.json({
-        success: true,
-        message: 'Tasbih session deleted successfully'
-      });
-    } catch (error) {
-      next(error);
-    }
-  }
-
-  /**
-   * Get tasbih templates/presets
-   */
-  async getTemplates(req, res, next) {
-    try {
-      const templates = await tasbihService.getTemplates();
-      
-      res.json({
-        success: true,
-        message: 'Tasbih templates retrieved successfully',
-        data: {
-          templates
-        }
-      });
-    } catch (error) {
-      next(error);
-    }
-  }
-
-  /**
-   * Get user's tasbih achievements
-   */
-  async getAchievements(req, res, next) {
-    try {
-      const userId = req.user.id;
-      
-      const achievements = await tasbihService.getAchievements(userId);
-      
-      res.json({
-        success: true,
-        message: 'Tasbih achievements retrieved successfully',
-        data: {
-          achievements
-        }
       });
     } catch (error) {
       next(error);
