@@ -293,7 +293,7 @@ class TasbihService {
    */
   async updateTasbihList(userId, listId, updateData) {
     try {
-      const { name, defaultCount, targetCount, pointsPerCount, isActive } = updateData;
+      const { name, defaultCount, targetCount, pointsPerCount, isActive , totalCount } = updateData;
       
       // Check if list exists and belongs to user (or is system list)
       const existingList = await prisma.tasbihList.findFirst({
@@ -311,7 +311,7 @@ class TasbihService {
       }
 
       // System lists can only be activated/deactivated
-      if (existingList.isSystemList && (name || defaultCount || targetCount || pointsPerCount)) {
+      if (existingList.isSystemList && (name || defaultCount || targetCount || totalCount )) {
         throw new ApiError(403, 'Cannot modify system tasbih lists', ErrorCodes.FORBIDDEN);
       }
 
@@ -321,6 +321,7 @@ class TasbihService {
           ...(name && { name }),
           ...(defaultCount && { defaultCount }),
           ...(targetCount !== undefined && { targetCount }),
+          ...(totalCount !== undefined && { totalCount }),
           ...(pointsPerCount && { pointsPerCount }),
           ...(isActive !== undefined && { isActive })
         }

@@ -5,7 +5,7 @@ const { ApiError } = require('../utils/apiError');
 
 // Ensure uploads directory exists
 const uploadsDir = path.join(__dirname, '../uploads');
-const profilePicturesDir = path.join(uploadsDir, 'profile-pictures');
+const profilePicturesDir = path.join(uploadsDir, 'profile-images');
 const amolImagesDir = path.join(uploadsDir, 'amol-images');
 
 if (!fs.existsSync(uploadsDir)) {
@@ -146,7 +146,7 @@ const generateImageUrl = (filename, type) => {
 
 // Generate profile picture URL (backward compatibility)
 const generateProfilePictureUrl = (req, filename) => {
-  return generateImageUrl(req, filename, 'profile');
+  return generateImageUrl(filename, 'profile');
 };
 
 module.exports = {
