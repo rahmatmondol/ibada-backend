@@ -16,18 +16,15 @@ function isValidEmail(email) {
  * Validate phone number format
  */
 function isValidPhone(phone) {
-  // Basic phone validation - can be enhanced based on requirements
-  const phoneRegex = /^[+]?[1-9]\d{1,14}$/;
-  return phoneRegex.test(phone.replace(/[\s-()]/g, ''));
+  const digits = phone.replace(/\D/g, '');
+  return digits.length >= 7 && digits.length <= 15;
 }
 
 /**
  * Validate password strength
  */
 function isValidPassword(password) {
-  // At least 8 characters, 1 uppercase, 1 lowercase, 1 number
-  const passwordRegex = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)[a-zA-Z\d@$!%*?&]{8,}$/;
-  return passwordRegex.test(password);
+  return password.length >= 4;
 }
 
 /**
