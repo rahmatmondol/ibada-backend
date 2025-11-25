@@ -102,7 +102,7 @@ class AmolController {
 
       // Handle image upload
       if (req.file) {
-        updateData.imageUrl = generateImageUrl(req, req.file.filename, 'amol');
+        updateData.imageUrl = generateImageUrl(req.file.filename, 'amol');
       }
 
       const amol = await amolService.updateAmol(id, updateData);
@@ -155,6 +155,25 @@ class AmolController {
   }
 
   /**
+   * Get Amol category
+   */
+  async getAmolCategory(req, res, next) {
+    try {
+      const { id } = req.params;
+
+      const category = await amolService.getCategory(id);
+
+      res.json({
+        success: true,
+        message: 'Amol category retrieved successfully',
+        data: category
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
    * Create a new Amol category (Admin)
    */
   async createAmolCategory(req, res, next) {
@@ -187,7 +206,7 @@ class AmolController {
 
       // Handle image upload if provided
       if (req.file) {
-        updateData.imageUrl = generateImageUrl(req.file.filename);
+        updateData.imageUrl = generateImageUrl(req.file.filename,'amol');
       }
 
       const category = await amolService.updateCategory(id, updateData);

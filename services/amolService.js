@@ -15,15 +15,15 @@ class AmolService {
   async getAmols({ page, limit, category, type, search, status, userId }) {
     try {
       const where = {};
-      
+
       if (category) {
         where.categoryId = category;
       }
-      
+
       if (type) {
         where.type = type;
       }
-      
+
       if (search) {
         where.OR = [
           { title: { contains: search, mode: 'insensitive' } },
@@ -214,9 +214,25 @@ class AmolService {
    */
   async updateAmol(amolId, updateData) {
     try {
+      const { categoryId, type, difficulty, ...data } = updateData;
+
+      // Parse integer fields
+      if (data.rewardPoints) data.rewardPoints = parseInt(data.rewardPoints);
+      if (data.targetCount) data.targetCount = parseInt(data.targetCount);
+
+      const updatePayload = {
+        ...data,
+        ...(type && { amolType: type }),
+        ...(categoryId && {
+          category: {
+            connect: { id: categoryId }
+          }
+        })
+      };
+
       const amol = await prisma.amol.update({
         where: { id: amolId },
-        data: updateData,
+        data: updatePayload,
         include: {
           category: {
             select: {
@@ -273,7 +289,7 @@ class AmolService {
     try {
       // const cacheKey = cacheKeys.amolCategories();
       // const cached = await redisUtils.get(cacheKey);
-      
+
       // if (cached) {
       //   return cached;
       // }
@@ -282,12 +298,26 @@ class AmolService {
         where: { isActive: true },
         orderBy: { name: 'asc' }
       });
-      
+
       // await redisUtils.set(cacheKey, categories, 3600); // Cache for 1 hour
       return categories;
     } catch (error) {
       console.error('Error fetching categories:', error);
       throw new ApiError(500, 'Failed to fetch categories', ErrorCodes.DATABASE_ERROR);
+    }
+  }
+
+  /**
+   * Get category by ID
+   */
+  async getCategory(id) {
+    try {
+      const category = await prisma.amolCategory.findUnique({
+        where: { id }
+      });
+      return category;
+    } catch (error) {
+      throw new ApiError(500, 'Failed to fetch category', ErrorCodes.DATABASE_ERROR);
     }
   }
 
@@ -365,15 +395,15 @@ class AmolService {
       const where = {
         isActive: true,
       };
-      
+
       if (category) {
         where.categoryId = category;
       }
-      
+
       if (type) {
         where.type = type;
       }
-      
+
       if (search) {
         where.OR = [
           { title: { contains: search, mode: 'insensitive' } },
@@ -494,7 +524,7 @@ class AmolService {
   async getUserAmols(userId, { status, page, limit }) {
     try {
       const where = { userId };
-      
+
       if (status === 'completed') {
         where.isCompleted = true;
       } else if (status === 'active') {
@@ -737,7 +767,7 @@ class AmolService {
 
       // Check if schedule already exists for this user and amol
       const existingSchedule = await prisma.schedule.findFirst({
-        where: { 
+        where: {
           userId,
           userAmolId
         }
@@ -949,7 +979,7 @@ class AmolService {
 
     return await prisma.userAmolReminder.update({
       where: { id: reminderId },
-      data: { 
+      data: {
         isCompleted: true,
         completedAt: new Date()
       },
@@ -1109,7 +1139,7 @@ class AmolService {
    */
   async getUserPrayerTimes(userId, options = {}) {
     const { date = new Date().toISOString().split('T')[0] } = options;
-    
+
     // Get user's location from profile
     const user = await prisma.user.findUnique({
       where: { id: userId },
@@ -1126,7 +1156,7 @@ class AmolService {
 
     // Use the existing prayer service to get prayer times
     const prayerService = require('./prayerService');
-    
+
     // For now, we'll use a geocoding approach or default coordinates based on city/country
     // This is a simplified approach - in production you'd want to geocode the city/country
     const prayerTimes = await prayerService.getPrayerTimes({
@@ -1147,7 +1177,7 @@ class AmolService {
   async getCurrentPrayer(userId) {
     const prayerTimes = await this.getUserPrayerTimes(userId);
     const now = new Date();
-    
+
     const prayers = [
       { name: 'FAJR', time: prayerTimes.fajrTime },
       { name: 'DHUHR', time: prayerTimes.dhuhrTime },
@@ -1162,7 +1192,7 @@ class AmolService {
     for (let i = 0; i < prayers.length; i++) {
       const prayer = prayers[i];
       const prayerTime = new Date(prayer.time);
-      
+
       if (now >= prayerTime) {
         currentPrayer = prayer;
       } else {
@@ -1491,8 +1521,8 @@ class AmolService {
           completedAt: isCompleted ? new Date() : null,
           lastCompletedDate: new Date(),
           // Update streak if it's a daily Amol and completed
-          streakCount: isCompleted && userAmol.amol.amolType === 'daily' 
-            ? userAmol.streakCount + 1 
+          streakCount: isCompleted && userAmol.amol.amolType === 'daily'
+            ? userAmol.streakCount + 1
             : userAmol.streakCount,
           // Award points if completed
           pointsEarned: isCompleted ? userAmol.amol.rewardPoints : userAmol.pointsEarned
@@ -1570,7 +1600,7 @@ class AmolService {
       // Calculate additional statistics
       const completedAmols = user.userAmols.length;
       const totalEarned = user.userAmols.reduce((sum, userAmol) => sum + (userAmol.pointsEarned || 0), 0);
-      
+
       // Get recent completions (last 5)
       const recentCompletions = user.userAmols.slice(0, 5).map(userAmol => ({
         amolTitle: userAmol.amol.title,

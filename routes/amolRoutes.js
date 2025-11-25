@@ -83,7 +83,7 @@ router.get('/admin/amols/:id',
   authenticateToken,
   requireAdmin,
   adminRateLimit,
-  asyncHandler(amolController.getAmolById)
+  asyncHandler(amolController.getAmol)
 );
 
 // Admin routes for Amol category management
@@ -119,6 +119,13 @@ router.get('/admin/categories',
   requireAdmin,
   adminRateLimit,
   asyncHandler(amolController.getAmolCategories)
+);
+
+router.get('/admin/categories/:id',
+  authenticateToken,
+  requireAdmin,
+  adminRateLimit,
+  asyncHandler(amolController.getAmolCategory)
 );
 
 // User routes for Amol participation

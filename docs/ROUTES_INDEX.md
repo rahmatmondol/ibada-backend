@@ -1,0 +1,160 @@
+# Routes Index
+
+Base URL: `/api/v1`
+
+## General
+- GET `/health`
+- GET `/`
+- Static: `/uploads/*`
+
+## Auth (`/api/v1/auth`)
+- POST `/register`
+- POST `/login`
+- POST `/refresh`
+- POST `/logout`
+- POST `/send-verification`
+- POST `/verify-otp`
+- POST `/request-password-reset`
+- POST `/reset-otp-verify`
+- POST `/reset-password`
+- POST `/change-password`
+- GET `/me`
+- GET `/status`
+- GET `/validate`
+- POST `/google`
+- POST `/apple`
+
+
+## Users (`/api/v1/users`)
+- GET `/profile`
+- PUT `/profile`
+- POST `/profile/picture`
+- GET `/children/list`
+- POST `/children`
+- PUT `/children/:childId`
+- DELETE `/children/:childId`
+- GET `/settings`
+- PUT `/settings`
+- GET `/family/overview`
+- GET `/search`
+- GET `/admin/stats`
+- PUT `/admin/:userId/account-type`
+- GET `/:userId`
+
+## Prayers (`/api/v1/prayers`)
+- GET `/times`
+- POST `/log`
+- GET `/history`
+- GET `/qibla`
+
+## Notifications (`/api/v1/notifications`)
+- GET `/`
+- PUT `/:id/read`
+- PUT `/read-all`
+- GET `/settings`
+- PUT `/settings`
+
+## Tasbih (`/api/v1/tasbih`)
+- POST `/increment`
+- GET `/lists`
+- POST `/lists`
+- GET `/lists/:listId`
+- PUT `/lists/:listId`
+- DELETE `/lists/:listId`
+- GET `/sessions`
+- GET `/sessions/active/:tasbihListId`
+- PUT `/sessions/:sessionId/complete`
+
+## Preferences (`/api/v1/preferences`)
+- GET `/`
+- PUT `/`
+- GET `/learning-schedules`
+- POST `/learning-schedules`
+- PUT `/learning-schedules/:scheduleId`
+- DELETE `/learning-schedules/:scheduleId`
+- GET `/screen-time`
+- PUT `/screen-time`
+- GET `/reminders`
+- PUT `/reminders`
+
+## Subscriptions (`/api/v1/subscriptions`)
+- GET `/plans`
+- GET `/current`
+- POST `/subscribe`
+- PUT `/cancel`
+- PUT `/reactivate`
+- GET `/history`
+- POST `/payment/process`
+- GET `/payment/history`
+- POST `/webhook/stripe`
+
+## Community (`/api/v1/community`)
+- GET `/posts`
+- POST `/posts`
+- GET `/posts/:id`
+- PUT `/posts/:id`
+- DELETE `/posts/:id`
+- POST `/posts/:id/like`
+- GET `/posts/:id/likes`
+- GET `/posts/:id/comments`
+- POST `/posts/:id/comments`
+- PUT `/comments/:id`
+- DELETE `/comments/:id`
+- POST `/comments/:id/like`
+- POST `/comments/:id/reply`
+- GET `/my-posts`
+- GET `/my-activity`
+- GET `/trending`
+- GET `/feed`
+
+## AI Chat (`/api/v1/ai-chat`)
+- POST `/conversations`
+- GET `/conversations`
+- GET `/conversations/:conversationId`
+- PUT `/conversations/:conversationId`
+- DELETE `/conversations/:conversationId`
+- POST `/conversations/:conversationId/messages`
+- GET `/conversations/:conversationId/messages`
+- PUT `/conversations/:conversationId/messages/:messageId`
+- DELETE `/conversations/:conversationId/messages/:messageId`
+- POST `/feedback`
+- GET `/suggestions`
+- GET `/analytics`
+- GET `/health`
+
+## Amols (`/api/v1/amols`)
+- POST `/admin/amols`
+- PUT `/admin/amols/:id`
+- DELETE `/admin/amols/:id`
+- GET `/admin/amols`
+- GET `/admin/amols/:id`
+- POST `/admin/categories`
+- PUT `/admin/categories/:id`
+- DELETE `/admin/categories/:id`
+- GET `/admin/categories`
+- GET `/available`
+- POST `/:id/join`
+- GET `/my-amols`
+- GET `/my-points`
+- POST `/:id/complete`
+- GET `/:id/progress`
+- DELETE `/:id/leave`
+- POST `/:userAmolId/schedule`
+- GET `/:userAmolId/schedule`
+- PUT `/:userAmolId/schedule`
+- DELETE `/:userAmolId/schedule`
+- GET `/user/reminders`
+- PUT `/user/reminders/:reminderId/complete`
+- POST `/user/wishlist/:amolId`
+- GET `/user/wishlist`
+- PUT `/user/wishlist/:wishlistItemId`
+- DELETE `/user/wishlist/:wishlistItemId`
+- GET `/user/prayer-times`
+- GET `/user/current-prayer`
+- POST `/:amolId/groups`
+- GET `/:amolId/groups`
+- GET `/:amolId/user-groups`
+- POST `/groups/:groupId/join`
+- GET `/categories`
+- GET `/:id`
+- PUT `/:id/increment`
