@@ -582,6 +582,8 @@ model Amol {
   userAmols        UserAmol[]
   amolGroups       AmolGroup[]
   wishlistItems    UserAmolWishlist[]
+  quranSelections  AmolQuranSelection[]
+  juzSelections    AmolJuzSelection[]
 
   @@map("amols")
 }
@@ -740,4 +742,106 @@ model UserAmolWishlist {
 
   @@unique([userId, amolId])
   @@map("user_amol_wishlist")
+}
+
+// ===== QURAN DATA MODELS =====
+
+// Surah metadata
+model QuranSurah {
+  id                       String   @id @default(cuid())
+  number                   Int      @unique @map("number")
+  name                     String   @map("name_arabic")
+  englishName              String?  @map("name_english")
+  englishNameTranslation   String?  @map("english_name_translation")
+  revelationType           String?  @map("revelation_type")
+  numberOfAyahs            Int      @map("ayah_count")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  ayahs          QuranAyah[]          @relation("AyahSurah")
+  amolSelections AmolQuranSelection[] @relation("SelectionSurah")
+
+  @@map("quran_surahs")
+}
+
+// Juz metadata
+model QuranJuz {
+  id               String   @id @default(cuid())
+  number           Int      @unique @map("number")
+  name             String?  @map("name")
+  surahCount       Int?     @map("surah_count")
+  startSurahNumber Int      @map("start_surah_number")
+  startAyahNumber  Int      @map("start_ayah_number")
+  endSurahNumber   Int      @map("end_surah_number")
+  endAyahNumber    Int      @map("end_ayah_number")
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  ayahs          QuranAyah[]          @relation("AyahJuz")
+  amolSelections AmolQuranSelection[] @relation("SelectionJuz")
+  amolJuzSelections AmolJuzSelection[]
+
+  @@map("quran_juz")
+}
+
+// Ayah data with audio and multiple translations (stored as JSON)
+model QuranAyah {
+  id             String   @id @default(cuid())
+  number         Int?     @unique @map("global_number")
+  surahNumber    Int      @map("surah_number")
+  numberInSurah  Int      @map("ayah_number")
+  text           String   @map("arabic_text")
+  audioUrl       String?  @map("audio_url")
+  translations   String?  @map("translations")
+  juz            Int?     @map("juz_number")
+  manzil         Int?     @map("manzil")
+  page           Int?     @map("page_number")
+  ruku           Int?     @map("ruku")
+  sajda          Boolean  @default(false) @map("is_sajda")
+  hizbQuarter    Int?     @map("hizb_quarter")
+  point          Int?     @map("point")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  surah QuranSurah @relation("AyahSurah", fields: [surahNumber], references: [number])
+  juzRel   QuranJuz?  @relation("AyahJuz", fields: [juz], references: [number])
+
+  @@unique([surahNumber, numberInSurah])
+  @@map("quran_ayahs")
+}
+
+// Link Amol to Quran selection (by Juz, Surah, range or explicit ayah IDs)
+model AmolQuranSelection {
+  id              String   @id @default(cuid())
+  amolId          String   @map("amol_id")
+  selectionType   String   @map("selection_type")
+  juzNumber       Int?     @map("juz_number")
+  surahNumber     Int?     @map("surah_number")
+  startAyahNumber Int?     @map("start_ayah_number")
+  endAyahNumber   Int?     @map("end_ayah_number")
+  ayahIds         String?  @map("ayah_ids")
+  metadata        String?  @map("metadata")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  amol  Amol        @relation(fields: [amolId], references: [id], onDelete: Cascade)
+  surah QuranSurah? @relation("SelectionSurah", fields: [surahNumber], references: [number])
+  juz   QuranJuz?   @relation("SelectionJuz", fields: [juzNumber], references: [number])
+
+  @@map("amol_quran_selections")
+}
+
+// Link Amol directly to selected Juz entries (nested into Surahs and Ayahs via relations)
+model AmolJuzSelection {
+  id        String   @id @default(cuid())
+  amolId    String   @map("amol_id")
+  juzNumber Int      @map("juz_number")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  amol Amol     @relation(fields: [amolId], references: [id], onDelete: Cascade)
+  juz  QuranJuz @relation(fields: [juzNumber], references: [number])
+
+  @@unique([amolId, juzNumber])
+  @@map("amol_juz_selections")
 }

@@ -7,6 +7,7 @@ const { ApiError } = require('../utils/apiError');
 const uploadsDir = path.join(__dirname, '../uploads');
 const profilePicturesDir = path.join(uploadsDir, 'profile-images');
 const amolImagesDir = path.join(uploadsDir, 'amol-images');
+const ayahAudioDir = path.join(uploadsDir, 'ayah-audio');
 
 if (!fs.existsSync(uploadsDir)) {
   fs.mkdirSync(uploadsDir, { recursive: true });
@@ -18,6 +19,10 @@ if (!fs.existsSync(profilePicturesDir)) {
 
 if (!fs.existsSync(amolImagesDir)) {
   fs.mkdirSync(amolImagesDir, { recursive: true });
+}
+
+if (!fs.existsSync(ayahAudioDir)) {
+  fs.mkdirSync(ayahAudioDir, { recursive: true });
 }
 
 // Configure multer storage
@@ -89,6 +94,23 @@ const uploadProfilePicture = upload.single('profilePicture');
 
 // Middleware for single Amol image upload
 const uploadAmolImage = upload.single('image');
+const uploadAyahAudio = multer({
+  storage: multer.diskStorage({
+    destination: (req, file, cb) => cb(null, ayahAudioDir),
+    filename: (req, file, cb) => {
+      const userId = req.user?.id || 'unknown';
+      const timestamp = Date.now();
+      const extension = path.extname(file.originalname).toLowerCase();
+      cb(null, `ayah_${userId}_${timestamp}${extension}`);
+    }
+  }),
+  fileFilter: (req, file, cb) => {
+    const allowedMimes = ['audio/mpeg','audio/mp3','audio/x-m4a','audio/aac','audio/ogg','audio/wav'];
+    if (allowedMimes.includes(file.mimetype)) return cb(null, true);
+    cb(new ApiError(400, 'Only audio files are allowed (mp3, m4a, aac, ogg, wav)'), false);
+  },
+  limits: { fileSize: 20 * 1024 * 1024, files: 1 }
+}).single('ayahAudio');
 
 // General upload middleware
 const uploadSingle = (fieldName) => upload.single(fieldName);
@@ -149,13 +171,20 @@ const generateProfilePictureUrl = (req, filename) => {
   return generateImageUrl(filename, 'profile');
 };
 
+const generateAudioUrl = (filename) => {
+  const baseUrl = process.env.HOST_URL || 'http://localhost:3000';
+  return `${baseUrl}/uploads/ayah-audio/${filename}`;
+};
+
 module.exports = {
   upload,
   uploadProfilePicture,
   uploadAmolImage,
+  uploadAyahAudio,
   uploadSingle,
   handleUploadError,
   cleanupOldProfilePicture,
   generateProfilePictureUrl,
-  generateImageUrl
+  generateImageUrl,
+  generateAudioUrl
 };

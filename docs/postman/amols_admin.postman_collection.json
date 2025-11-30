@@ -1,0 +1,160 @@
+{
+  "info": {
+    "name": "Ibadah Backend – Amols Admin",
+    "_postman_id": "b7c2b7c8-6c2a-4b1f-9d75-ibadah-amols-admin",
+    "description": "Admin endpoints for Amols and Quran management",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Admin Amols",
+      "item": [
+        {
+          "name": "Create Amol",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                { "key": "image", "type": "file", "src": "" },
+                { "key": "title", "type": "text", "value": "Morning Dhikr" },
+                { "key": "description", "type": "text", "value": "Do dhikr after Fajr daily" },
+                { "key": "categoryId", "type": "text", "value": "{{categoryId}}" },
+                { "key": "type", "type": "text", "value": "SPIRITUAL" },
+                { "key": "amolType", "type": "text", "value": "daily" },
+                { "key": "completionType", "type": "text", "value": "incremental" },
+                { "key": "rewardPoints", "type": "text", "value": "50" },
+                { "key": "targetCount", "type": "text", "value": "100" },
+                { "key": "isActive", "type": "text", "value": "true" }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/amols",
+              "host": ["{{baseUrl}}"],
+              "path": ["api","v1","admin","amols"]
+            }
+          }
+        },
+        {
+          "name": "Update Amol",
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                { "key": "image", "type": "file", "src": "" },
+                { "key": "title", "type": "text", "value": "Morning Dhikr (Updated)" },
+                { "key": "description", "type": "text", "value": "Updated description" },
+                { "key": "rewardPoints", "type": "text", "value": "75" },
+                { "key": "targetCount", "type": "text", "value": "150" },
+                { "key": "isActive", "type": "text", "value": "true" }
+              ]
+            },
+            "url": {
+            "raw": "{{baseUrl}}/api/v1/admin/amols/{{amolId}}",
+              "host": ["{{baseUrl}}"],
+            "path": ["api","v1","admin","amols","{{amolId}}"]
+            }
+          }
+        },
+        {"name": "Delete Amol","request": {"method": "DELETE","header": [{"key": "Authorization","value": "Bearer {{token}}"}],"url": {"raw": "{{baseUrl}}/api/v1/admin/amols/{{amolId}}","host": ["{{baseUrl}}"],"path": ["api","v1","admin","amols","{{amolId}}"]}}},
+        {"name": "List Amols","request": {"method": "GET","header": [{"key": "Authorization","value": "Bearer {{token}}"}],"url": {"raw": "{{baseUrl}}/api/v1/admin/amols?page=1&limit=20&search=dhikr","host": ["{{baseUrl}}"],"path": ["api","v1","admin","amols"],"query": [{"key":"page","value":"1"},{"key":"limit","value":"20"},{"key":"search","value":"dhikr"}]}}},
+        {"name": "Get Amol by ID","request": {"method": "GET","header": [{"key": "Authorization","value": "Bearer {{token}}"}],"url": {"raw": "{{baseUrl}}/api/v1/admin/amols/{{amolId}}","host": ["{{baseUrl}}"],"path": ["api","v1","admin","amols","{{amolId}}"]}}},
+        {
+          "name": "Create Category",
+          "request": {
+            "method": "POST",
+            "header": [{"key":"Authorization","value":"Bearer {{token}}"}],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                { "key": "image", "type": "file", "src": "" },
+                { "key": "name", "type": "text", "value": "Spiritual" },
+                { "key": "description", "type": "text", "value": "Spiritual practices" },
+                { "key": "isActive", "type": "text", "value": "true" }
+              ]
+            },
+            "url": {"raw":"{{baseUrl}}/api/v1/admin/categories","host":["{{baseUrl}}"],"path":["api","v1","admin","categories"]}
+          }
+        },
+        {
+          "name": "Update Category",
+          "request": {
+            "method": "PUT",
+            "header": [{"key":"Authorization","value":"Bearer {{token}}"}],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                { "key": "image", "type": "file", "src": "" },
+                { "key": "name", "type": "text", "value": "Spiritual (Updated)" },
+                { "key": "description", "type": "text", "value": "Updated description" },
+                { "key": "isActive", "type": "text", "value": "true" }
+              ]
+            },
+            "url": {"raw":"{{baseUrl}}/api/v1/admin/categories/{{categoryId}}","host":["{{baseUrl}}"],"path":["api","v1","admin","categories","{{categoryId}}"]}
+          }
+        },
+        {"name":"Delete Category","request":{"method":"DELETE","header":[{"key":"Authorization","value":"Bearer {{token}}"}],"url":{"raw":"{{baseUrl}}/api/v1/admin/categories/{{categoryId}}","host":["{{baseUrl}}"],"path":["api","v1","admin","categories","{{categoryId}}"]}}},
+        {"name":"List Categories","request":{"method":"GET","header":[{"key":"Authorization","value":"Bearer {{token}}"}],"url":{"raw":"{{baseUrl}}/api/v1/admin/categories","host":["{{baseUrl}}"],"path":["api","v1","admin","categories"]}}},
+        {"name":"Get Category by ID","request":{"method":"GET","header":[{"key":"Authorization","value":"Bearer {{token}}"}],"url":{"raw":"{{baseUrl}}/api/v1/admin/categories/{{categoryId}}","host":["{{baseUrl}}"],"path":["api","v1","admin","categories","{{categoryId}}"]}}}
+      ]
+    },
+    {
+      "name": "Admin Quran",
+      "item": [
+        {"name":"Set Juz Selection","request":{"method":"POST","header":[{"key":"Authorization","value":"Bearer {{token}}"},{"key":"Content-Type","value":"application/json"}],"body":{"mode":"raw","raw":"{\n  \"juzNumber\": 1\n}"},"url":{"raw":"{{baseUrl}}/api/v1/admin/amols/{{amolId}}/juz-selection","host":["{{baseUrl}}"],"path":["api","v1","admin","amols","{{amolId}}","juz-selection"]}}},
+        {"name":"Get Juz Selection","request":{"method":"GET","header":[{"key":"Authorization","value":"Bearer {{token}}"}],"url":{"raw":"{{baseUrl}}/api/v1/admin/amols/{{amolId}}/juz-selection","host":["{{baseUrl}}"],"path":["api","v1","admin","amols","{{amolId}}","juz-selection"]}}},
+        {"name":"Delete Juz Selection","request":{"method":"DELETE","header":[{"key":"Authorization","value":"Bearer {{token}}"}],"url":{"raw":"{{baseUrl}}/api/v1/admin/amols/{{amolId}}/juz-selection","host":["{{baseUrl}}"],"path":["api","v1","admin","amols","{{amolId}}","juz-selection"]}}},
+        {
+          "name": "Upload Ayah Audio",
+          "request": {
+            "method": "POST",
+            "header": [{"key":"Authorization","value":"Bearer {{token}}"}],
+            "body": {"mode":"formdata","formdata":[{"key":"ayahAudio","type":"file","src":""}]},
+            "url": {"raw":"{{baseUrl}}/api/v1/admin/quran/ayahs/{{surahNumber}}/{{ayahNumber}}/audio","host":["{{baseUrl}}"],"path":["api","v1","admin","quran","ayahs","{{surahNumber}}","{{ayahNumber}}","audio"]}
+          }
+        },
+        {
+          "name": "Set Ayah Translations",
+          "request": {
+            "method": "PUT",
+            "header": [{"key":"Authorization","value":"Bearer {{token}}"},{"key":"Content-Type","value":"application/json"}],
+            "body": {"mode":"raw","raw":"{\n  \"translations\": [\n    { \"lang\": \"en\", \"text\": \"Example translation\" },\n    { \"lang\": \"ur\", \"text\": \"مثال\" }\n  ]\n}"},
+            "url": {"raw":"{{baseUrl}}/api/v1/admin/quran/ayahs/{{surahNumber}}/{{ayahNumber}}/translations","host":["{{baseUrl}}"],"path":["api","v1","admin","quran","ayahs","{{surahNumber}}","{{ayahNumber}}","translations"]}
+          }
+        },
+        {"name":"Import Surah by Edition","request":{"method":"POST","header":[{"key":"Authorization","value":"Bearer {{token}}"}],"url":{"raw":"{{baseUrl}}/api/v1/admin/quran/import/editions/{{editionId}}/surah/{{surahNumber}}","host":["{{baseUrl}}"],"path":["api","v1","admin","quran","import","editions","{{editionId}}","surah","{{surahNumber}}"]}}},
+        {"name":"Import Juz by Edition","request":{"method":"POST","header":[{"key":"Authorization","value":"Bearer {{token}}"}],"url":{"raw":"{{baseUrl}}/api/v1/admin/quran/import/editions/{{editionId}}/juz/{{juzNumber}}","host":["{{baseUrl}}"],"path":["api","v1","admin","quran","import","editions","{{editionId}}","juz","{{juzNumber}}"]}}},
+        {"name":"List Edition Languages","request":{"method":"GET","header":[{"key":"Authorization","value":"Bearer {{token}}"}],"url":{"raw":"{{baseUrl}}/api/v1/admin/quran/editions/languages","host":["{{baseUrl}}"],"path":["api","v1","admin","quran","editions","languages"]}}},
+        {"name":"List Editions by Language","request":{"method":"GET","header":[{"key":"Authorization","value":"Bearer {{token}}"}],"url":{"raw":"{{baseUrl}}/api/v1/admin/quran/editions/language/{{language}}","host":["{{baseUrl}}"],"path":["api","v1","admin","quran","editions","language","{{language}}"]}}},
+        {"name":"List Edition Types","request":{"method":"GET","header":[{"key":"Authorization","value":"Bearer {{token}}"}],"url":{"raw":"{{baseUrl}}/api/v1/admin/quran/editions/types","host":["{{baseUrl}}"],"path":["api","v1","admin","quran","editions","types"]}}},
+        {"name":"List Editions by Type","request":{"method":"GET","header":[{"key":"Authorization","value":"Bearer {{token}}"}],"url":{"raw":"{{baseUrl}}/api/v1/admin/quran/editions/type/{{type}}","host":["{{baseUrl}}"],"path":["api","v1","admin","quran","editions","type","{{type}}"]}}},
+        {"name":"List Edition Formats","request":{"method":"GET","header":[{"key":"Authorization","value":"Bearer {{token}}"}],"url":{"raw":"{{baseUrl}}/api/v1/admin/quran/editions/formats","host":["{{baseUrl}}"],"path":["api","v1","admin","quran","editions","formats"]}}},
+        {"name":"List Editions by Format","request":{"method":"GET","header":[{"key":"Authorization","value":"Bearer {{token}}"}],"url":{"raw":"{{baseUrl}}/api/v1/admin/quran/editions/format/{{format}}","host":["{{baseUrl}}"],"path":["api","v1","admin","quran","editions","format","{{format}}"]}}},
+        
+        {"name":"Set Surah Metadata","request":{"method":"PUT","header":[{"key":"Authorization","value":"Bearer {{token}}"},{"key":"Content-Type","value":"application/json"}],"body":{"mode":"raw","raw":"{\n  \"name\": \"Al-Baqarah\",\n  \"englishName\": \"The Cow\",\n  \"englishNameTranslation\": \"The Cow\",\n  \"numberOfAyahs\": 286,\n  \"revelationType\": \"Meccan\"\n}"},"url":{"raw":"{{baseUrl}}/api/v1/admin/quran/surah/{{surahNumber}}/metadata","host":["{{baseUrl}}"],"path":["api","v1","admin","quran","surah","{{surahNumber}}","metadata"]}}},
+        {"name":"Set Juz Metadata","request":{"method":"PUT","header":[{"key":"Authorization","value":"Bearer {{token}}"},{"key":"Content-Type","value":"application/json"}],"body":{"mode":"raw","raw":"{\n  \"name\": \"Juz 1\",\n  \"surahCount\": 2\n}"},"url":{"raw":"{{baseUrl}}/api/v1/admin/quran/juz/{{juzNumber}}/metadata","host":["{{baseUrl}}"],"path":["api","v1","admin","quran","juz","{{juzNumber}}","metadata"]}}},
+        {"name":"Set Ayah Metadata","request":{"method":"PUT","header":[{"key":"Authorization","value":"Bearer {{token}}"},{"key":"Content-Type","value":"application/json"}],"body":{"mode":"raw","raw":"{\n  \"number\": 255,\n  \"text\": \"Ayatul Kursi text...\",\n  \"juz\": 3,\n  \"manzil\": 1,\n  \"page\": 42,\n  \"ruku\": 6,\n  \"sajda\": false,\n  \"hizbQuarter\": 12,\n  \"point\": 0\n}"},"url":{"raw":"{{baseUrl}}/api/v1/admin/quran/ayahs/{{surahNumber}}/{{ayahNumber}}/metadata","host":["{{baseUrl}}"],"path":["api","v1","admin","quran","ayahs","{{surahNumber}}","{{ayahNumber}}","metadata"]}}}
+      ]
+    }
+  ],
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:3000" },
+    { "key": "token", "value": "" },
+    { "key": "amolId", "value": "c123456789012345678901234" },
+    { "key": "categoryId", "value": "c123456789012345678901234" },
+    { "key": "surahNumber", "value": "2" },
+    { "key": "ayahNumber", "value": "255" },
+    { "key": "editionId", "value": "quran-uthmani" },
+    { "key": "juzNumber", "value": "1" },
+    { "key": "language", "value": "en" },
+    { "key": "type", "value": "translation" },
+    { "key": "format", "value": "text" }
+  ]
+}

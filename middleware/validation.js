@@ -579,3 +579,76 @@ module.exports = {
   validateAmolSchedule,
   validateAmolGroup
 };
+// Juz selection validation
+const validateJuzSelection = [
+  param('id')
+    .trim()
+    .notEmpty()
+    .isLength({ min: 20, max: 30 })
+    .matches(/^c[a-z0-9]{24,}$/)
+    .withMessage('Amol ID must be a valid CUID'),
+
+  body('juzNumber')
+    .notEmpty()
+    .isInt({ min: 1, max: 30 })
+    .withMessage('juzNumber must be between 1 and 30'),
+
+  validateRequest
+];
+
+const validateSurahImport = [
+  param('number').isInt({ min: 1, max: 114 }).withMessage('Invalid surah number'),
+  validateRequest
+];
+
+const validateJuzImport = [
+  param('number').isInt({ min: 1, max: 30 }).withMessage('Invalid juz number'),
+  validateRequest
+];
+
+const validateEditionId = [
+  param('editionId').trim().isLength({ min: 2, max: 100 }).withMessage('Invalid edition identifier'),
+  validateRequest
+];
+
+// Metadata validation
+const validateSurahMetadata = [
+  param('number').isInt({ min: 1, max: 114 }).withMessage('Invalid surah number'),
+  body('name').optional().isString().isLength({ min: 1, max: 200 }).withMessage('Invalid name'),
+  body('englishName').optional().isString().isLength({ min: 1, max: 200 }).withMessage('Invalid englishName'),
+  body('englishNameTranslation').optional().isString().isLength({ min: 1, max: 300 }).withMessage('Invalid englishNameTranslation'),
+  body('numberOfAyahs').optional().isInt({ min: 1, max: 300 }).withMessage('numberOfAyahs must be 1-300'),
+  body('revelationType').optional().isString().isIn(['Meccan','Medinan','meccan','medinan']).withMessage('Invalid revelationType'),
+  validateRequest
+];
+
+const validateJuzMetadata = [
+  param('number').isInt({ min: 1, max: 30 }).withMessage('Invalid juz number'),
+  body('name').optional().isString().isLength({ min: 1, max: 200 }).withMessage('Invalid name'),
+  body('surahCount').optional().isInt({ min: 1, max: 114 }).withMessage('surahCount must be 1-114'),
+  validateRequest
+];
+
+const validateAyahMetadata = [
+  param('surahNumber').isInt({ min: 1, max: 114 }).withMessage('Invalid surah number'),
+  param('ayahNumber').isInt({ min: 1, max: 300 }).withMessage('Invalid ayah number'),
+  body('number').optional().isInt({ min: 1, max: 6236 }).withMessage('Invalid global number'),
+  body('text').optional().isString().isLength({ min: 1, max: 2000 }).withMessage('Invalid text'),
+  body('juz').optional().isInt({ min: 1, max: 30 }).withMessage('Invalid juz'),
+  body('manzil').optional().isInt({ min: 1, max: 7 }).withMessage('Invalid manzil'),
+  body('page').optional().isInt({ min: 1, max: 604 }).withMessage('Invalid page'),
+  body('ruku').optional().isInt({ min: 1, max: 558 }).withMessage('Invalid ruku'),
+  body('sajda').optional().isBoolean().withMessage('sajda must be boolean'),
+  body('hizbQuarter').optional().isInt({ min: 1, max: 240 }).withMessage('Invalid hizbQuarter'),
+  body('point').optional().isInt({ min: 0, max: 100 }).withMessage('Invalid point'),
+  validateRequest
+];
+
+module.exports.validateSurahMetadata = validateSurahMetadata;
+module.exports.validateJuzMetadata = validateJuzMetadata;
+module.exports.validateAyahMetadata = validateAyahMetadata;
+
+module.exports.validateJuzSelection = validateJuzSelection;
+module.exports.validateSurahImport = validateSurahImport;
+module.exports.validateJuzImport = validateJuzImport;
+module.exports.validateEditionId = validateEditionId;

@@ -56,6 +56,46 @@ class AmolController {
   }
 
   /**
+   * Get Surah by Juz number
+   */
+  async getSurahByJuz(req, res, next) {
+    try {
+      const { number } = req.params;
+      const userId = req.user?.id; // Get userId from authenticated user if available
+
+      const surah = await amolService.getSurahByJuz(number, userId);
+
+      res.json({
+        success: true,
+        message: 'Surah retrieved successfully',
+        data: surah
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * Get Ayahs by Surah number
+   */
+  async getAyahsBySurah(req, res, next) {
+    try {
+      const { number } = req.params;
+      const userId = req.user?.id; // Get userId from authenticated user if available
+
+      const result = await amolService.getAyahsBySurah(number, userId);
+
+      res.json({
+        success: true,
+        message: 'Ayahs retrieved successfully',
+        data: result
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
    * Create a new Amol (Admin)
    */
   async createAmol(req, res, next) {
@@ -716,6 +756,158 @@ class AmolController {
     } catch (error) {
       next(error);
     }
+  }
+
+  // ===== Admin: Amol Juz selection management =====
+  async setJuzSelection(req, res, next) {
+    try {
+      const { id } = req.params; // amolId
+      const { juzNumber } = req.body;
+      if (typeof juzNumber !== 'number') {
+        throw new ApiError(400, 'juzNumber must be a number');
+      }
+      const selection = await amolService.setJuzSelection(id, juzNumber);
+      res.status(201).json({ success: true, message: 'Juz selection set', data: selection });
+    } catch (error) { next(error); }
+  }
+
+  async getJuzSelection(req, res, next) {
+    try {
+      const { id } = req.params; // amolId
+      const selection = await amolService.getJuzSelection(id);
+      res.json({ success: true, message: 'Juz selection retrieved', data: selection });
+    } catch (error) { next(error); }
+  }
+
+  async deleteJuzSelection(req, res, next) {
+    try {
+      const { id } = req.params; // amolId
+      await amolService.deleteJuzSelection(id);
+      res.json({ success: true, message: 'Juz selection deleted' });
+    } catch (error) { next(error); }
+  }
+
+  // ===== Admin: Quran ayah audio + translations =====
+  async uploadAyahAudio(req, res, next) {
+    try {
+      const { surahNumber, ayahNumber } = req.params;
+      const file = req.file;
+      if (!file) {
+        throw new ApiError(400, 'Audio file is required');
+      }
+      const result = await amolService.setAyahAudio(parseInt(surahNumber), parseInt(ayahNumber), file.filename);
+      res.status(201).json({ success: true, message: 'Ayah audio uploaded', data: result });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async setAyahTranslations(req, res, next) {
+    try {
+      const { surahNumber, ayahNumber } = req.params;
+      const { translations } = req.body; // array of { lang, text }
+      if (!Array.isArray(translations) || translations.length === 0) {
+        throw new ApiError(400, 'translations must be a non-empty array');
+      }
+      const result = await amolService.setAyahTranslations(parseInt(surahNumber), parseInt(ayahNumber), translations);
+      res.json({ success: true, message: 'Ayah translations updated', data: result });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async setSurahMetadata(req, res, next) {
+    try {
+      const { number } = req.params;
+      const data = req.body;
+      const result = await amolService.setSurahMetadata(parseInt(number), data);
+      res.json({ success: true, message: 'Surah metadata updated', data: result });
+    } catch (error) { next(error); }
+  }
+
+  async setJuzMetadata(req, res, next) {
+    try {
+      const { number } = req.params;
+      const data = req.body;
+      const result = await amolService.setJuzMetadata(parseInt(number), data);
+      res.json({ success: true, message: 'Juz metadata updated', data: result });
+    } catch (error) { next(error); }
+  }
+
+  async setAyahMetadata(req, res, next) {
+    try {
+      const { surahNumber, ayahNumber } = req.params;
+      const data = req.body;
+      const result = await amolService.setAyahMetadata(parseInt(surahNumber), parseInt(ayahNumber), data);
+      res.json({ success: true, message: 'Ayah metadata updated', data: result });
+    } catch (error) { next(error); }
+  }
+
+  // ===== Admin: Import from alquran.cloud =====
+  async importSurahFromEdition(req, res, next) {
+    try {
+      const { editionId, number } = req.params;
+      const result = await amolService.importSurahFromEdition(editionId, parseInt(number));
+      res.status(201).json({ success: true, message: 'Surah imported', data: result });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async importJuzFromEdition(req, res, next) {
+    try {
+      const { editionId, number } = req.params;
+      const result = await amolService.importJuzFromEdition(editionId, parseInt(number));
+      res.status(201).json({ success: true, message: 'Juz imported', data: result });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  // ===== Admin: list editions metadata from alquran.cloud =====
+  async listEditionLanguages(req, res, next) {
+    try {
+      const data = await amolService.listEditionLanguages();
+      res.json({ success: true, data });
+    } catch (error) { next(error); }
+  }
+
+  async listEditionsByLanguage(req, res, next) {
+    try {
+      const { language } = req.params;
+      const data = await amolService.listEditionsByLanguage(language);
+      res.json({ success: true, data });
+    } catch (error) { next(error); }
+  }
+
+  async listEditionTypes(req, res, next) {
+    try {
+      const data = await amolService.listEditionTypes();
+      res.json({ success: true, data });
+    } catch (error) { next(error); }
+  }
+
+  async listEditionsByType(req, res, next) {
+    try {
+      const { type } = req.params;
+      const data = await amolService.listEditionsByType(type);
+      res.json({ success: true, data });
+    } catch (error) { next(error); }
+  }
+
+  async listEditionFormats(req, res, next) {
+    try {
+      const data = await amolService.listEditionFormats();
+      res.json({ success: true, data });
+    } catch (error) { next(error); }
+  }
+
+  async listEditionsByFormat(req, res, next) {
+    try {
+      const { format } = req.params;
+      const data = await amolService.listEditionsByFormat(format);
+      res.json({ success: true, data });
+    } catch (error) { next(error); }
   }
 }
 

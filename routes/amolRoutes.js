@@ -1,9 +1,8 @@
 const express = require('express');
 const rateLimit = require('express-rate-limit');
 const amolController = require('../controllers/amolController');
-const { authenticateToken, requireAdmin, requireVerification } = require('../middleware/auth');
-const { uploadAmolImage, handleUploadError } = require('../middleware/upload');
-const { validateAmol, validateAmolCategory, validateAmolParticipation, validateAmolCompletion, validateAmolIncrement, validateAmolSchedule, validateAmolGroup } = require('../middleware/validation');
+const { authenticateToken, requireVerification } = require('../middleware/auth');
+const { validateAmolParticipation, validateAmolCompletion, validateAmolIncrement, validateAmolSchedule, validateAmolGroup } = require('../middleware/validation');
 const { asyncHandler } = require('../middleware/errorHandler');
 
 const router = express.Router();
@@ -20,22 +19,10 @@ const amolRateLimit = rateLimit({
   legacyHeaders: false
 });
 
-// Stricter rate limiting for admin operations
-const adminRateLimit = rateLimit({
-  windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 50, // limit each IP to 50 requests per windowMs
-  message: {
-    error: 'Too many admin requests, please try again later.',
-    code: 'ADMIN_RATE_LIMIT_EXCEEDED'
-  },
-  standardHeaders: true,
-  legacyHeaders: false
-});
-
 // Rate limiting for completion operations
 const completionRateLimit = rateLimit({
   windowMs: 5 * 60 * 1000, // 5 minutes
-  max: 20, // limit each IP to 20 completions per 5 minutes
+  max: 200, // limit each IP to 20 completions per 5 minutes
   message: {
     error: 'Too many completion attempts, please try again later.',
     code: 'COMPLETION_RATE_LIMIT_EXCEEDED'
@@ -43,90 +30,6 @@ const completionRateLimit = rateLimit({
   standardHeaders: true,
   legacyHeaders: false
 });
-
-// Admin routes for Amol management
-router.post('/admin/amols',
-  authenticateToken,
-  requireAdmin,
-  uploadAmolImage,
-  handleUploadError,
-  validateAmol,
-  adminRateLimit,
-  asyncHandler(amolController.createAmol)
-);
-
-router.put('/admin/amols/:id',
-  authenticateToken,
-  requireAdmin,
-  uploadAmolImage,
-  handleUploadError,
-  validateAmol,
-  adminRateLimit,
-  asyncHandler(amolController.updateAmol)
-);
-
-router.delete('/admin/amols/:id',
-  authenticateToken,
-  requireAdmin,
-  adminRateLimit,
-  asyncHandler(amolController.deleteAmol)
-);
-
-router.get('/admin/amols',
-  authenticateToken,
-  requireAdmin,
-  adminRateLimit,
-  asyncHandler(amolController.getAmols)
-);
-
-router.get('/admin/amols/:id',
-  authenticateToken,
-  requireAdmin,
-  adminRateLimit,
-  asyncHandler(amolController.getAmol)
-);
-
-// Admin routes for Amol category management
-router.post('/admin/categories',
-  authenticateToken,
-  requireAdmin,
-  uploadAmolImage,
-  handleUploadError,
-  validateAmolCategory,
-  adminRateLimit,
-  asyncHandler(amolController.createAmolCategory)
-);
-
-router.put('/admin/categories/:id',
-  authenticateToken,
-  requireAdmin,
-  uploadAmolImage,
-  handleUploadError,
-  validateAmolCategory,
-  adminRateLimit,
-  asyncHandler(amolController.updateAmolCategory)
-);
-
-router.delete('/admin/categories/:id',
-  authenticateToken,
-  requireAdmin,
-  adminRateLimit,
-  asyncHandler(amolController.deleteAmolCategory)
-);
-
-router.get('/admin/categories',
-  authenticateToken,
-  requireAdmin,
-  adminRateLimit,
-  asyncHandler(amolController.getAmolCategories)
-);
-
-router.get('/admin/categories/:id',
-  authenticateToken,
-  requireAdmin,
-  adminRateLimit,
-  asyncHandler(amolController.getAmolCategory)
-);
 
 // User routes for Amol participation
 router.get('/available',
@@ -160,7 +63,7 @@ router.post('/:id/complete',
   requireVerification,
   validateAmolCompletion,
   completionRateLimit,
-  asyncHandler(amolController.markAmolAmolComete)
+  asyncHandler(amolController.markCompletion)
 );
 
 router.get('/:id/progress',
@@ -300,6 +203,18 @@ router.get('/:id',
   asyncHandler(amolController.getAmol)
 );
 
+//public routes surah by juz
+router.get('/quran/juz/:number',
+  amolRateLimit,
+  asyncHandler(amolController.getSurahByJuz)
+);
+
+//public routes ayahs by surah
+router.get('/quran/surah/:number/ayahs',
+  amolRateLimit,
+  asyncHandler(amolController.getAyahsBySurah)
+);
+
 router.put('/:id/increment',
   authenticateToken,
   requireVerification,
@@ -308,4 +223,6 @@ router.put('/:id/increment',
   asyncHandler(amolController.incrementProgress)
 );
 
+
+// Quran admin routes moved to amolAdminRoutes.js
 module.exports = router;
