@@ -199,6 +199,15 @@ class AmolAdminController {
     } catch (error) { next(error); }
   }
 
+  // get ayah by surah number and ayah number
+  async getAyah(req, res, next) {
+    try {
+      const { surahNumber } = req.params;
+      const data = await amolAdminService.getAyah(parseInt(surahNumber));
+      res.json({ success: true, message: 'Ayah retrieved', data });
+    } catch (error) { next(error); }
+  }
+
   async updateSurah(req, res, next) {
     try {
       const { id } = req.params;
@@ -246,7 +255,8 @@ class AmolAdminController {
   async importSurahFromEdition(req, res, next) {
     try {
       const { editionId, number } = req.params;
-      const result = await amolAdminService.importSurahFromEdition(editionId, parseInt(number));
+      const { totalPoints, hadith } = req.body;
+      const result = await amolAdminService.importSurahFromEdition(editionId, parseInt(number), totalPoints, hadith);
       res.status(201).json({ success: true, message: 'Surah imported', data: result });
     } catch (error) { next(error); }
   }

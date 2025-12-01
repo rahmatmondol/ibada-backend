@@ -164,6 +164,14 @@ router.put('/quran/surahs/:id',
   asyncHandler(amolAdminController.updateSurah)
 );
 
+// get ayah by surah number and ayah number
+router.get('/quran/ayahs/:surahNumber',
+  authenticateToken,
+  requireAdmin,
+  adminRateLimit,
+  asyncHandler(amolAdminController.getAyah)
+);
+
 router.post('/quran/ayahs/:surahNumber/:ayahNumber/audio',
   authenticateToken,
   requireAdmin,

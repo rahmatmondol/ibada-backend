@@ -755,6 +755,8 @@ model QuranSurah {
   englishNameTranslation   String?  @map("english_name_translation")
   revelationType           String?  @map("revelation_type")
   numberOfAyahs            Int      @map("ayah_count")
+  totalPoints              Int?     @map("total_points")
+  hadith                   String?  @map("hadith") // JSON or text for hadith related to Surah
   createdAt       DateTime @default(now()) @map("created_at")
   updatedAt       DateTime @updatedAt @map("updated_at")
 

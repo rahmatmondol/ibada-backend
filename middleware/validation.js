@@ -560,6 +560,16 @@ const validateAmolGroup = [
   validateRequest
 ];
 
+const validateAmolId = [
+  param('amolId')
+    .trim()
+    .notEmpty()
+    .isLength({ min: 20, max: 30 })
+    .matches(/^c[a-z0-9]{24,}$/)
+    .withMessage('Amol ID must be a valid CUID'),
+  validateRequest
+];
+
 
 module.exports = {
   validateRequest,
@@ -577,7 +587,8 @@ module.exports = {
   validateAmolIncrement,
   validateSchedule,
   validateAmolSchedule,
-  validateAmolGroup
+  validateAmolGroup,
+  validateAmolId,
 };
 // Juz selection validation
 const validateJuzSelection = [

@@ -27,7 +27,8 @@ class AmolAdminService {
   setJuzMetadata(number, data) { return amolService.setJuzMetadata(number, data); }
   setAyahMetadata(surahNumber, ayahNumber, data) { return amolService.setAyahMetadata(surahNumber, ayahNumber, data); }
 
-  importSurahFromEdition(editionId, number) { return amolService.importSurahFromEdition(editionId, number); }
+  // import surah from edition
+  importSurahFromEdition(editionId, number, totalPoints = null, hadith = null) { return amolService.importSurahFromEdition(editionId, number, totalPoints, hadith); }
   importJuzFromEdition(editionId, number) { return amolService.importJuzFromEdition(editionId, number); }
 
   listEditionLanguages() { return amolService.listEditionLanguages(); }
@@ -87,15 +88,6 @@ class AmolAdminService {
     try {
       const data = await prisma.quranSurah.findMany({
         orderBy: { number: 'asc' },
-        select: {
-          id: true,
-          number: true,
-          name: true,
-          englishName: true,
-          englishNameTranslation: true,
-          revelationType: true,
-          numberOfAyahs: true,
-        }
       });
       return data;
     } catch (error) {
@@ -103,14 +95,72 @@ class AmolAdminService {
     }
   }
 
+  // get ayah by surah number and ayah number
+  async getAyah(surahNumber) {
+    try {
+      const data = await prisma.quranAyah.findMany({
+        where: { surahNumber },
+        orderBy: { number: 'asc' },
+      });
+      return data;
+    } catch (error) {
+      throw new ApiError(500, 'Failed to get Ayah', ErrorCodes.DATABASE_ERROR);
+    }
+  }
+
   async updateSurah(id, updateData) {
     try {
-      const { number, ...data } = updateData;
-      const surah = await prisma.quranSurah.update({
-        where: { id },
-        data
+      const { number, totalPoints, hadith, ...data } = updateData;
+      
+      // Use a transaction to update Surah and distribute points if totalPoints is changed
+      const result = await prisma.$transaction(async (tx) => {
+        // Update Surah
+        const surah = await tx.quranSurah.update({
+          where: { id },
+          data: {
+            ...data,
+            ...(totalPoints !== undefined && { totalPoints }),
+            ...(hadith !== undefined && { hadith })
+          }
+        });
+
+        // If totalPoints is updated, redistribute points to Ayahs
+        if (totalPoints !== undefined && totalPoints !== null) {
+          const ayahs = await tx.quranAyah.findMany({
+            where: { surahNumber: surah.number },
+            orderBy: { numberInSurah: 'asc' }
+          });
+
+          const ayahCount = ayahs.length;
+          if (ayahCount > 0) {
+            const pointsPerAyah = Math.floor(totalPoints / ayahCount);
+            const remainder = totalPoints % ayahCount;
+
+            // We need to update each ayah individually because points might differ due to remainder
+            // To optimize, we can batch update the base points and then just update the few remainder ones
+            // But standard Prisma doesn't support batch update with different values easily without raw SQL
+            // Given max ayahs is 286 (Baqarah), a loop of promises is acceptable but not ideal.
+            // Let's use a loop for now as it's safe and clear.
+
+            const updates = ayahs.map((ayah, index) => {
+              let points = pointsPerAyah;
+              if (index < remainder) {
+                points += 1;
+              }
+              return tx.quranAyah.update({
+                where: { id: ayah.id },
+                data: { point: points }
+              });
+            });
+
+            await Promise.all(updates);
+          }
+        }
+
+        return surah;
       });
-      return surah;
+
+      return result;
     } catch (error) {
       throw new ApiError(500, 'Failed to update Surah', ErrorCodes.DATABASE_ERROR);
     }

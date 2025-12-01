@@ -266,7 +266,9 @@ class AmolService {
           englishName: true,
           englishNameTranslation: true,
           revelationType: true,
-          numberOfAyahs: true
+          numberOfAyahs: true,
+          totalPoints: true,
+          hadith: true
         }
       });
 
@@ -2022,7 +2024,7 @@ class AmolService {
   }
 
   // ===== Import Quran data from alquran.cloud =====
-  async importSurahFromEdition(editionId, surahNumber) {
+  async importSurahFromEdition(editionId, surahNumber, totalPoints = null, hadith = null) {
     try {
       const url = `https://api.alquran.cloud/v1/surah/${surahNumber}/${editionId}`;
       const resp = await fetch(url);
@@ -2038,7 +2040,9 @@ class AmolService {
           englishName: data.englishName || null,
           englishNameTranslation: data.englishNameTranslation || null,
           revelationType: data.revelationType || null,
-          numberOfAyahs: data.numberOfAyahs
+          numberOfAyahs: data.numberOfAyahs,
+          totalPoints: totalPoints !== null ? totalPoints : undefined,
+          hadith: hadith !== null ? hadith : undefined
         },
         create: {
           number: data.number,
@@ -2046,7 +2050,9 @@ class AmolService {
           englishName: data.englishName || null,
           englishNameTranslation: data.englishNameTranslation || null,
           revelationType: data.revelationType || null,
-          numberOfAyahs: data.numberOfAyahs
+          numberOfAyahs: data.numberOfAyahs,
+          totalPoints: totalPoints !== null ? totalPoints : undefined,
+          hadith: hadith !== null ? hadith : undefined 
         }
       });
 
@@ -2090,6 +2096,12 @@ class AmolService {
         });
       }
 
+      // Calculate points distribution
+      // If totalPoints is provided, divide equally among ayahs (rounded down)
+      // Remainder can be distributed to the first few ayahs if needed, but floor is simpler
+      const ayahCount = data.ayahs.length;
+      const pointsPerAyah = totalPoints && ayahCount > 0 ? Math.floor(totalPoints / ayahCount) : null;
+
       // Upsert Ayahs
       for (let i = 0; i < data.ayahs.length; i++) {
         const ayah = data.ayahs[i];
@@ -2101,23 +2113,25 @@ class AmolService {
         if (additionalData['ur.jalandhry']?.[i]) translations.ur = additionalData['ur.jalandhry'][i].text;
         if (additionalData['id.indonesian']?.[i]) translations.id = additionalData['id.indonesian'][i].text;
         if (additionalData['bn.bengali']?.[i]) translations.bn = additionalData['bn.bengali'][i].text;
-        
 
         // Audio URL
         const audioUrl = additionalData['ar.alafasy']?.[i]?.audio || null;
 
-        // Calculate points: split total points (e.g. 100 per surah? or based on length?)
-        // If amol points are per ayah, we can set a default. 
-        // Or if we want to distribute Amol points: 
-        // If this Surah is part of an active Amol, we might calculate points. 
-        // But `point` on QuranAyah seems to be intrinsic value. 
-        // Let's assume a heuristic: 1 point per ayah, or proportional to length.
-        // User request: "check the amol point and devidate the point in the ayah"
-        // This implies we need to know which Amol covers this Surah to distribute its points.
-        // However, QuranAyah is global data, not per-Amol. 
-        // If the intention is to set a static 'point' value for the ayah based on its length relative to others, we can do that.
-        // Simple heuristic: 1 point per 10 chars of text, min 1.
-        const points = Math.max(1, Math.floor(ayah.text.length / 10));
+        // Determine points for this ayah
+        // Use calculated pointsPerAyah if available, otherwise default to 1
+        // For remainder distribution, we could do: (i < totalPoints % ayahCount) ? pointsPerAyah + 1 : pointsPerAyah
+        // But user just said "devided them", so equal share is likely intended. 
+        // Let's add remainder distribution for exactness if totalPoints is set.
+        let thisAyahPoints = pointsPerAyah;
+        if (totalPoints && ayahCount > 0) {
+          const remainder = totalPoints % ayahCount;
+          if (i < remainder) {
+            thisAyahPoints += 1;
+          }
+        } else {
+           // Fallback if no totalPoints provided: keep existing heuristic or default 1
+           thisAyahPoints = Math.max(1, Math.floor(ayah.text.length / 10));
+        }
 
         await prisma.quranAyah.upsert({
           where: { surahNumber_numberInSurah: { surahNumber: data.number, numberInSurah: ayah.numberInSurah } },
@@ -2132,7 +2146,7 @@ class AmolService {
             number: ayah.number,
             translations: JSON.stringify(translations),
             audioUrl: audioUrl,
-            point: points
+            point: thisAyahPoints
           },
           create: {
             number: ayah.number,
@@ -2147,12 +2161,12 @@ class AmolService {
             sajda: !!ayah.sajda,
             translations: JSON.stringify(translations),
             audioUrl: audioUrl,
-            point: points
+            point: thisAyahPoints
           }
         });
       }
 
-      return { surahNumber: data.number, numberOfAyahs: data.numberOfAyahs };
+      return { surahNumber: data.number, numberOfAyahs: data.numberOfAyahs, totalPoints: totalPoints };
     } catch (error) {
       if (error instanceof ApiError) throw error;
       throw new ApiError(500, 'Failed to import surah', ErrorCodes.DATABASE_ERROR);
