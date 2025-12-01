@@ -335,8 +335,8 @@ const validateAmol = [
     .withMessage('Target count must be between 1 and 1,000,000'),
 
   body('rewardPoints')
-    .isInt({ min: 1, max: 10000 })
-    .withMessage('Reward points must be between 1 and 10,000'),
+    .isInt({ min: 1, max: 1000000 })
+    .withMessage('Reward points must be between 1 and 100,000'),
 
   body('amolType')
     .optional()

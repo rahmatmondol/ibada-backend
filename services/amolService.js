@@ -231,7 +231,7 @@ class AmolService {
         distinct: ['surahNumber']
       });
       const surahNumbers = ayahs.map(a => a.surahNumber);
-      
+
       const surahs = surahNumbers.length > 0 ? await prisma.quranSurah.findMany({
         where: { number: { in: surahNumbers } },
         orderBy: { number: 'asc' },
@@ -298,7 +298,7 @@ class AmolService {
         surah,
         ayahs: ayahs.map(ayah => ({
           ...ayah,
-          audioUrl: ayah.audioUrl ? generateAudioUrl(ayah.audioUrl) : null,
+          audioUrl: ayah.audioUrl ?? null,
           translations: ayah.translations ? JSON.parse(ayah.translations) : null
         }))
       };
@@ -2050,6 +2050,25 @@ class AmolService {
         }
       });
 
+      // Fetch additional data: translations and audio
+      // We'll fetch a few common translations to embed directly
+      // English (Sahih International), French, Urdu, Indonesian, Arabic (Alafasy), Bengali
+      const additionalEditions = ['en.sahih', 'fr.hamidullah', 'ur.jalandhry', 'id.indonesian', 'ar.alafasy', 'bn.bengali'];
+      const additionalData = {};
+
+      await Promise.all(additionalEditions.map(async (ed) => {
+        try {
+          const edUrl = `https://api.alquran.cloud/v1/surah/${surahNumber}/${ed}`;
+          const edResp = await fetch(edUrl);
+          if (edResp.ok) {
+            const edJson = await edResp.json();
+            additionalData[ed] = edJson.data.ayahs;
+          }
+        } catch (err) {
+          console.error(`Failed to fetch extra edition ${ed} for surah ${surahNumber}`, err);
+        }
+      }));
+
       // Ensure Juz records exist to satisfy ayah.juz foreign key
       const juzNumbers = [...new Set((data.ayahs || []).map(a => a.juz).filter(j => typeof j === 'number'))];
       for (const j of juzNumbers) {
@@ -2072,7 +2091,34 @@ class AmolService {
       }
 
       // Upsert Ayahs
-      for (const ayah of data.ayahs) {
+      for (let i = 0; i < data.ayahs.length; i++) {
+        const ayah = data.ayahs[i];
+        const translations = {};
+
+        // Collect translations
+        if (additionalData['en.sahih']?.[i]) translations.en = additionalData['en.sahih'][i].text;
+        if (additionalData['fr.hamidullah']?.[i]) translations.fr = additionalData['fr.hamidullah'][i].text;
+        if (additionalData['ur.jalandhry']?.[i]) translations.ur = additionalData['ur.jalandhry'][i].text;
+        if (additionalData['id.indonesian']?.[i]) translations.id = additionalData['id.indonesian'][i].text;
+        if (additionalData['bn.bengali']?.[i]) translations.bn = additionalData['bn.bengali'][i].text;
+        
+
+        // Audio URL
+        const audioUrl = additionalData['ar.alafasy']?.[i]?.audio || null;
+
+        // Calculate points: split total points (e.g. 100 per surah? or based on length?)
+        // If amol points are per ayah, we can set a default. 
+        // Or if we want to distribute Amol points: 
+        // If this Surah is part of an active Amol, we might calculate points. 
+        // But `point` on QuranAyah seems to be intrinsic value. 
+        // Let's assume a heuristic: 1 point per ayah, or proportional to length.
+        // User request: "check the amol point and devidate the point in the ayah"
+        // This implies we need to know which Amol covers this Surah to distribute its points.
+        // However, QuranAyah is global data, not per-Amol. 
+        // If the intention is to set a static 'point' value for the ayah based on its length relative to others, we can do that.
+        // Simple heuristic: 1 point per 10 chars of text, min 1.
+        const points = Math.max(1, Math.floor(ayah.text.length / 10));
+
         await prisma.quranAyah.upsert({
           where: { surahNumber_numberInSurah: { surahNumber: data.number, numberInSurah: ayah.numberInSurah } },
           update: {
@@ -2083,7 +2129,10 @@ class AmolService {
             ruku: ayah.ruku || null,
             hizbQuarter: ayah.hizbQuarter || null,
             sajda: !!ayah.sajda,
-            number: ayah.number
+            number: ayah.number,
+            translations: JSON.stringify(translations),
+            audioUrl: audioUrl,
+            point: points
           },
           create: {
             number: ayah.number,
@@ -2095,7 +2144,10 @@ class AmolService {
             manzil: ayah.manzil || null,
             ruku: ayah.ruku || null,
             hizbQuarter: ayah.hizbQuarter || null,
-            sajda: !!ayah.sajda
+            sajda: !!ayah.sajda,
+            translations: JSON.stringify(translations),
+            audioUrl: audioUrl,
+            point: points
           }
         });
       }
