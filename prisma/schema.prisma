@@ -68,6 +68,7 @@ model User {
   sentInvitations GroupInvitation[]   @relation("SentInvitations")
   receivedInvitations GroupInvitation[] @relation("ReceivedInvitations")
   wishlistItems   UserAmolWishlist[]  @relation("UserWishlist")
+  quranProgress   UserQuranProgress[]
 
   @@map("users")
 }
@@ -846,4 +847,20 @@ model AmolJuzSelection {
 
   @@unique([amolId, juzNumber])
   @@map("amol_juz_selections")
+}
+
+// User Quran Progress
+model UserQuranProgress {
+  id           String   @id @default(cuid())
+  userId       String   @map("user_id")
+  surahNumber  Int      @map("surah_number")
+  ayahNumber   Int      @map("ayah_number") // global number or number in surah? Using numberInSurah + surahNumber is safer if ayah IDs change.
+  isCompleted  Boolean  @default(false) @map("is_completed")
+  completedAt  DateTime? @map("completed_at")
+  
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  // We can link to QuranAyah if needed, but (surah, ayah) is a stable key
+  
+  @@unique([userId, surahNumber, ayahNumber])
+  @@map("user_quran_progress")
 }

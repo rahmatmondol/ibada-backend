@@ -96,6 +96,26 @@ class AmolController {
   }
 
   /**
+   * Toggle Ayah completion status
+   */
+  async toggleAyahCompletion(req, res, next) {
+    try {
+      const { surahNumber, ayahNumber } = req.params;
+      const userId = req.user.id;
+
+      const result = await amolService.toggleAyahCompletion(userId, parseInt(surahNumber), parseInt(ayahNumber));
+
+      res.json({
+        success: true,
+        message: result.isCompleted ? 'Ayah marked as completed' : 'Ayah marked as uncompleted',
+        data: result
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
    * Create a new Amol (Admin)
    */
   async createAmol(req, res, next) {
@@ -169,6 +189,21 @@ class AmolController {
       res.json({
         success: true,
         message: 'Amol deleted successfully'
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async getUserQuranProgress(req, res, next) {
+    try {
+      const userId = req.user.id;
+      const progress = await amolService.getUserQuranProgress(userId);
+
+      res.json({
+        success: true,
+        message: 'Quran progress retrieved successfully',
+        data: progress
       });
     } catch (error) {
       next(error);

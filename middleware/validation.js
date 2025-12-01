@@ -331,17 +331,19 @@ const validateAmol = [
     .withMessage('Category ID must be a valid CUID'),
 
   body('targetCount')
+    .optional()
     .isInt({ min: 1, max: 1000000 })
     .withMessage('Target count must be between 1 and 1,000,000'),
 
   body('rewardPoints')
+    .optional()
     .isInt({ min: 1, max: 1000000 })
     .withMessage('Reward points must be between 1 and 100,000'),
 
   body('amolType')
     .optional()
-    .isIn(['one_time', 'daily', 'weekly', 'custom'])
-    .withMessage('Amol type must be one of: one_time, daily, weekly, custom'),
+    .isIn(['one_time', 'daily', 'weekly', 'custom', 'read'])
+    .withMessage('Amol type must be one of: one_time, daily, weekly, custom, read'),  
 
   body('targetUnit')
     .optional()
@@ -350,8 +352,8 @@ const validateAmol = [
 
   body('completionType')
     .optional()
-    .isIn(['incremental', 'daily_reset', 'time_restricted'])
-    .withMessage('Completion type must be one of: incremental, daily_reset, time_restricted'),
+    .isIn(['incremental', 'daily_reset', 'time_restricted', 'read'])
+    .withMessage('Completion type must be one of: incremental, daily_reset, time_restricted, read'),
 
   body('isActive')
     .optional()
@@ -629,7 +631,7 @@ const validateSurahMetadata = [
   body('englishName').optional().isString().isLength({ min: 1, max: 200 }).withMessage('Invalid englishName'),
   body('englishNameTranslation').optional().isString().isLength({ min: 1, max: 300 }).withMessage('Invalid englishNameTranslation'),
   body('numberOfAyahs').optional().isInt({ min: 1, max: 300 }).withMessage('numberOfAyahs must be 1-300'),
-  body('revelationType').optional().isString().isIn(['Meccan','Medinan','meccan','medinan']).withMessage('Invalid revelationType'),
+  body('revelationType').optional().isString().isIn(['Meccan', 'Medinan', 'meccan', 'medinan']).withMessage('Invalid revelationType'),
   validateRequest
 ];
 

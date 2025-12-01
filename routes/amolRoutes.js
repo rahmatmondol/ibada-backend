@@ -66,6 +66,42 @@ router.post('/:id/complete',
   asyncHandler(amolController.markCompletion)
 );
 
+// get user quran progress
+router.get('/quran/progress',
+  authenticateToken,
+  amolRateLimit,
+  asyncHandler(amolController.getUserQuranProgress)
+);
+
+//public routes surah by juz
+router.get('/quran/juz/:number',
+  amolRateLimit,
+  asyncHandler(amolController.getSurahByJuz)
+);
+
+//public routes ayahs by surah
+router.get('/quran/surah/:number/ayahs',
+  authenticateToken,
+  amolRateLimit,
+  asyncHandler(amolController.getAyahsBySurah)
+);
+
+// toggle ayah completion
+router.put('/quran/surah/:surahNumber/ayah/:ayahNumber/toggle',
+  authenticateToken,
+  requireVerification,
+  completionRateLimit,
+  asyncHandler(amolController.toggleAyahCompletion)
+);
+
+router.put('/:id/increment',
+  authenticateToken,
+  requireVerification,
+  validateAmolIncrement,
+  completionRateLimit,
+  asyncHandler(amolController.incrementProgress)
+);
+
 router.get('/:id/progress',
   authenticateToken,
   amolRateLimit,
@@ -201,26 +237,6 @@ router.get('/categories',
 router.get('/:id',
   amolRateLimit,
   asyncHandler(amolController.getAmol)
-);
-
-//public routes surah by juz
-router.get('/quran/juz/:number',
-  amolRateLimit,
-  asyncHandler(amolController.getSurahByJuz)
-);
-
-//public routes ayahs by surah
-router.get('/quran/surah/:number/ayahs',
-  amolRateLimit,
-  asyncHandler(amolController.getAyahsBySurah)
-);
-
-router.put('/:id/increment',
-  authenticateToken,
-  requireVerification,
-  validateAmolIncrement,
-  completionRateLimit,
-  asyncHandler(amolController.incrementProgress)
 );
 
 

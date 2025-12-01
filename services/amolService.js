@@ -296,17 +296,183 @@ class AmolService {
         }
       });
 
+      const progressMap = new Map(userProgress.map(p => [p.ayahNumber, p.isCompleted]));
+
       return {
         surah,
         ayahs: ayahs.map(ayah => ({
           ...ayah,
           audioUrl: ayah.audioUrl ?? null,
-          translations: ayah.translations ? JSON.parse(ayah.translations) : null
+          translations: ayah.translations ? JSON.parse(ayah.translations) : null,
+          isCompleted: progressMap.get(ayah.numberInSurah) || false
         }))
       };
     } catch (error) {
       if (error instanceof ApiError) throw error;
       throw new ApiError(500, 'Failed to fetch Ayahs', ErrorCodes.DATABASE_ERROR);
+    }
+  }
+
+  async toggleAyahCompletion(userId, surahNumber, ayahNumber) {
+    try {
+      // Check if ayah exists
+      const ayah = await prisma.quranAyah.findUnique({
+        where: { surahNumber_numberInSurah: { surahNumber, numberInSurah: ayahNumber } }
+      });
+
+      if (!ayah) {
+        throw new ApiError(404, 'Ayah not found', ErrorCodes.NOT_FOUND);
+      }
+
+      // Check current status
+      const existingProgress = await prisma.userQuranProgress.findUnique({
+        where: { userId_surahNumber_ayahNumber: { userId, surahNumber, ayahNumber } }
+      });
+
+      let isCompleted = false;
+      let pointsChange = 0;
+
+      if (existingProgress) {
+        // Toggle status
+        isCompleted = !existingProgress.isCompleted;
+        await prisma.userQuranProgress.update({
+          where: { id: existingProgress.id },
+          data: {
+            isCompleted,
+            completedAt: isCompleted ? new Date() : null
+          }
+        });
+        // If uncompleting, subtract points; if completing, add points
+        // But wait, we should only add points if it wasn't completed before?
+        // Logic: 
+        // - If changing false -> true: add points
+        // - If changing true -> false: subtract points
+        pointsChange = isCompleted ? (ayah.point || 0) : -(ayah.point || 0);
+      } else {
+        // Create new progress entry as completed
+        isCompleted = true;
+        await prisma.userQuranProgress.create({
+          data: {
+            userId,
+            surahNumber,
+            ayahNumber,
+            isCompleted,
+            completedAt: new Date()
+          }
+        });
+        pointsChange = ayah.point || 0;
+      }
+
+      // Update user total points
+      if (pointsChange !== 0) {
+        await prisma.user.update({
+          where: { id: userId },
+          data: { totalPoints: { increment: pointsChange } }
+        });
+      }
+
+      // Recalculate Amol progress if applicable
+      // Check if this surah/juz is part of any active user Amols
+      // This is complex because Amols can be structured in many ways. 
+      // For now, we just update the global points. Amol specific progress might need a trigger or separate check.
+      // User request: "check the other amol complete system" -> implies integration.
+      // If we have `UserAmol` tracking progress, we might need to update it.
+      // But `UserAmol` structure (currentProgress, etc) depends on how it's defined (targetCount).
+      // If Amol type is 'QURAN_READING' and target is points/ayahs, we should update it.
+      
+      // Find active UserAmols that might be related (e.g. type=QURAN)
+      // Assuming we have a way to link Amol to Quran progress. 
+      // Since we don't have explicit linking yet, we'll stick to global Quran progress for now.
+
+      return { surahNumber, ayahNumber, isCompleted, pointsEarned: isCompleted ? (ayah.point || 0) : 0 };
+    } catch (error) {
+      if (error instanceof ApiError) throw error;
+      throw new ApiError(500, 'Failed to toggle ayah completion', ErrorCodes.DATABASE_ERROR);
+    }
+  }
+
+  async getUserQuranProgress(userId) {
+    try {
+      const progress = await prisma.userQuranProgress.findMany({
+        where: { userId, isCompleted: true }
+      });
+
+      // Group by Surah
+      const surahProgress = {};
+      progress.forEach(p => {
+        if (!surahProgress[p.surahNumber]) surahProgress[p.surahNumber] = 0;
+        surahProgress[p.surahNumber]++;
+      });
+
+      // Fetch all Surahs to calculate percentages
+      const allSurahs = await prisma.quranSurah.findMany({
+        select: { number: true, numberOfAyahs: true }
+      });
+
+      const surahCompletion = allSurahs.map(s => ({
+        number: s.number,
+        totalAyahs: s.numberOfAyahs,
+        completedAyahs: surahProgress[s.number] || 0,
+        percentage: Math.round(((surahProgress[s.number] || 0) / s.numberOfAyahs) * 100)
+      }));
+
+      // Calculate Juz progress (approximate based on ayah mapping)
+      // Ideally we need ayah->juz mapping. We can fetch all ayahs or aggregate from DB.
+      // A raw query might be faster, but let's do it in JS for flexibility or fetch ayah-juz map.
+      // For now, just Surah completion is requested explicitly.
+      // "in the juz show accourding the persantage"
+      // We need to know which ayahs belong to which Juz.
+      // Let's do a grouped count from QuranAyah to get total ayahs per juz
+      
+      const ayahsPerJuz = await prisma.quranAyah.groupBy({
+        by: ['juz'],
+        _count: { id: true }
+      });
+      
+      // Get completed ayahs per juz
+      // We need to join userProgress with QuranAyah to get the juz.
+      // Since we can't join easily on this structure in one go without raw query,
+      // let's fetch the completed ayahs with their juz.
+      
+      // Actually, UserQuranProgress only has surahNumber/ayahNumber.
+      // We need to know the Juz for these.
+      // If we have many completions, fetching all might be heavy.
+      // Alternative: Store juzNumber in UserQuranProgress? No, violates normalization.
+      // Let's use a raw query or fetch ayahs for the completed ones.
+      
+      // Optimized: Fetch all ayah-juz mappings once (static data, cacheable) or just for completed ones.
+      // Let's fetch all completed ayahs' juz info.
+      
+      const completedAyahDetails = await prisma.quranAyah.findMany({
+        where: {
+          OR: progress.map(p => ({ surahNumber: p.surahNumber, numberInSurah: p.ayahNumber }))
+        },
+        select: { juz: true }
+      });
+      
+      const juzProgress = {};
+      completedAyahDetails.forEach(a => {
+        if (a.juz) {
+          if (!juzProgress[a.juz]) juzProgress[a.juz] = 0;
+          juzProgress[a.juz]++;
+        }
+      });
+      
+      const juzCompletion = ayahsPerJuz.map(j => ({
+        juz: j.juz,
+        totalAyahs: j._count.id,
+        completedAyahs: juzProgress[j.juz] || 0,
+        percentage: j._count.id > 0 ? Math.round(((juzProgress[j.juz] || 0) / j._count.id) * 100) : 0
+      })).sort((a, b) => a.juz - b.juz);
+
+      return {
+        surahs: surahCompletion,
+        juzs: juzCompletion,
+        totalCompletedAyahs: progress.length
+      };
+
+    } catch (error) {
+      throw new ApiError(500, 'Failed to fetch Quran progress', ErrorCodes.DATABASE_ERROR);
     }
   }
 
@@ -1748,6 +1914,95 @@ class AmolService {
     }
   }
 
+  /**
+   * Get user's Quran progress
+   */
+  async getUserQuranProgress(userId) {
+    try {
+      // Get user's completed ayahs
+      const progress = await prisma.userQuranProgress.findMany({
+        where: {
+          userId,
+          isCompleted: true
+        },
+        select: {
+          surahNumber: true,
+          ayahNumber: true,
+          completedAt: true
+        }
+      });
+
+      // Get Surah and Juz metadata to calculate completion
+      const [surahs, juzs] = await Promise.all([
+        prisma.quranSurah.findMany({
+          select: {
+            number: true,
+            numberOfAyahs: true
+          }
+        }),
+        prisma.quranJuz.findMany({
+          include: {
+            _count: {
+              select: { ayahs: true }
+            }
+          }
+        })
+      ]);
+
+      // Calculate Surah completion
+      const surahProgress = {};
+      progress.forEach(p => {
+        if (!surahProgress[p.surahNumber]) surahProgress[p.surahNumber] = 0;
+        surahProgress[p.surahNumber]++;
+      });
+
+      const surahCompletion = surahs.map(s => ({
+        surahNumber: s.number,
+        totalAyahs: s.numberOfAyahs,
+        completedAyahs: surahProgress[s.number] || 0,
+        isCompleted: (surahProgress[s.number] || 0) >= s.numberOfAyahs,
+        percentage: s.numberOfAyahs > 0 ? Math.round(((surahProgress[s.number] || 0) / s.numberOfAyahs) * 100) : 0
+      })).filter(s => s.completedAyahs > 0);
+
+      // Calculate Juz completion
+      // We need to map ayahs to juz. Since we don't store juz in UserQuranProgress,
+      // we need to fetch the juz for completed ayahs or rely on static data.
+      // Fetching all ayahs to map them might be heavy.
+      // Let's fetch Juz info for completed ayahs only.
+      
+      const completedAyahDetails = await prisma.quranAyah.findMany({
+        where: {
+          OR: progress.map(p => ({ surahNumber: p.surahNumber, numberInSurah: p.ayahNumber }))
+        },
+        select: { juz: true }
+      });
+      
+      const juzProgressMap = {};
+      completedAyahDetails.forEach(a => {
+        if (a.juz) {
+          if (!juzProgressMap[a.juz]) juzProgressMap[a.juz] = 0;
+          juzProgressMap[a.juz]++;
+        }
+      });
+      
+      const juzCompletion = juzs.map(j => ({
+        juzNumber: j.number,
+        totalAyahs: j._count.ayahs,
+        completedAyahs: juzProgressMap[j.number] || 0,
+        isCompleted: (juzProgressMap[j.number] || 0) >= j._count.ayahs,
+        percentage: j._count.ayahs > 0 ? Math.round(((juzProgressMap[j.number] || 0) / j._count.ayahs) * 100) : 0
+      })).filter(j => j.completedAyahs > 0);
+
+      return {
+        completedAyahs: progress,
+        surahProgress: surahCompletion,
+        juzProgress: juzCompletion
+      };
+    } catch (error) {
+      throw new ApiError(500, 'Failed to get Quran progress', ErrorCodes.DATABASE_ERROR);
+    }
+  }
+
   // ===== Quran selection management =====
   async setQuranSelection(amolId, selectionData) {
     try {
@@ -1830,6 +2085,145 @@ class AmolService {
       return selection;
     } catch (error) {
       throw new ApiError(500, 'Failed to set Quran selection', ErrorCodes.DATABASE_ERROR);
+    }
+  }
+
+  async toggleAyahCompletion(userId, surahNumber, ayahNumber) {
+    try {
+      // Check if already completed
+      const existing = await prisma.userQuranProgress.findFirst({
+        where: {
+          userId,
+          surahNumber,
+          ayahNumber
+        }
+      });
+
+      // Fetch ayah details for points
+      const ayah = await prisma.quranAyah.findUnique({
+        where: {
+          surahNumber_numberInSurah: {
+            surahNumber,
+            numberInSurah: ayahNumber
+          }
+        },
+        select: {
+          point: true,
+          juz: true
+        }
+      });
+      
+      const ayahPoints = ayah?.point || 0;
+      let isCompleted = false;
+
+      if (existing) {
+        // Toggle OFF: delete progress
+        await prisma.userQuranProgress.delete({
+          where: { id: existing.id }
+        });
+        isCompleted = false;
+      } else {
+        // Toggle ON: create progress
+        await prisma.userQuranProgress.create({
+          data: {
+            userId,
+            surahNumber,
+            ayahNumber,
+            isCompleted: true,
+            completedAt: new Date()
+          }
+        });
+        isCompleted = true;
+      }
+
+      // Update user's active Quran Amols
+      // Find all active UserAmols for this user
+      const userAmols = await prisma.userAmol.findMany({
+        where: {
+          userId,
+          isCompleted: false, // Only update active Amols
+          amol: {
+            isActive: true
+            // We need to filter by Quran type amols ideally, but 'type' is generic.
+            // We'll check for QuranSelection existence below.
+          }
+        },
+        include: {
+          amol: true
+        }
+      });
+
+      for (const ua of userAmols) {
+        let matchesSelection = false;
+
+        // Check AmolQuranSelection
+        const qSelection = await prisma.amolQuranSelection.findFirst({
+          where: { amolId: ua.amolId }
+        });
+
+        if (qSelection) {
+          if (qSelection.selectionType === 'SURAH' && qSelection.surahNumber === surahNumber) {
+            matchesSelection = true;
+          } else if (qSelection.selectionType === 'JUZ' && qSelection.juzNumber === ayah?.juz) {
+            matchesSelection = true;
+          } else if (qSelection.selectionType === 'RANGE' && qSelection.surahNumber === surahNumber) {
+            if (ayahNumber >= (qSelection.startAyahNumber || 1) && 
+                ayahNumber <= (qSelection.endAyahNumber || 9999)) {
+              matchesSelection = true;
+            }
+          } else if (qSelection.selectionType === 'LIST' && qSelection.ayahIds) {
+             const ids = JSON.parse(qSelection.ayahIds); // Array of {surahNumber, ayahNumber}
+             if (Array.isArray(ids) && ids.some(a => a.surahNumber === surahNumber && a.ayahNumber === ayahNumber)) {
+               matchesSelection = true;
+             }
+          }
+        }
+
+        // Check AmolJuzSelection (legacy/alternative)
+        if (!matchesSelection) {
+          const jSelection = await prisma.amolJuzSelection.findFirst({
+            where: { amolId: ua.amolId, juzNumber: ayah?.juz }
+          });
+          if (jSelection) matchesSelection = true;
+        }
+
+        if (matchesSelection) {
+          const pointsChange = isCompleted ? ayahPoints : -ayahPoints;
+          const progressChange = isCompleted ? 1 : -1;
+
+          // Update UserAmol
+          const newProgress = Math.max(0, ua.currentProgress + progressChange);
+          const newPoints = Math.max(0, (ua.pointsEarned || 0) + pointsChange);
+          const amolCompleted = newProgress >= ua.amol.targetCount;
+
+          await prisma.userAmol.update({
+            where: { id: ua.id },
+            data: {
+              currentProgress: newProgress,
+              pointsEarned: newPoints,
+              isCompleted: amolCompleted,
+              completedAt: amolCompleted ? new Date() : null,
+              lastCompletedDate: amolCompleted ? new Date() : ua.lastCompletedDate,
+              updatedAt: new Date()
+            }
+          });
+
+          // If points changed, update User total points
+          if (pointsChange !== 0) {
+             await prisma.user.update({
+               where: { id: userId },
+               data: {
+                 totalPoints: { increment: pointsChange }
+               }
+             });
+          }
+        }
+      }
+
+      return { isCompleted };
+    } catch (error) {
+      console.error(error);
+      throw new ApiError(500, 'Failed to toggle ayah completion', ErrorCodes.DATABASE_ERROR);
     }
   }
 
