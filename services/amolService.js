@@ -240,13 +240,98 @@ class AmolService {
           number: true,
           name: true,
           englishName: true,
-          englishNameTranslation: true
+          englishNameTranslation: true,
+          numberOfAyahs: true
         }
       }) : [];
 
+      // Calculate completion status if userId provided
+      let surahCompletionMap = {};
+      let juzCompletedAyahs = 0;
+      let juzTotalAyahs = await prisma.quranAyah.count({ where: { juz: juzNumber } });
+
+      if (userId) {
+        // Fetch all completed ayahs for this user in this Juz
+        const completedInJuz = await prisma.userQuranProgress.findMany({
+          where: {
+            userId,
+            surahNumber: { in: surahNumbers },
+            isCompleted: true
+          },
+          select: {
+            surahNumber: true,
+            ayahNumber: true
+          }
+        });
+
+        // Map completion to Surahs
+        // We need to filter completed ayahs that are actually in this Juz (some Surahs span multiple Juzs)
+        // But userQuranProgress doesn't have juz info.
+        // We can check against the 'ayahs' list we fetched earlier which has surahNumber.
+        // Ideally we need ayahNumber (numberInSurah) for accurate check.
+        // The 'ayahs' variable above only selected 'surahNumber'. Let's enhance it.
+        
+        // Refetch ayahs with numberInSurah to accurately filter completion within this Juz
+        const ayahsInJuz = await prisma.quranAyah.findMany({
+          where: { juz: juzNumber },
+          select: { surahNumber: true, numberInSurah: true }
+        });
+        
+        const juzAyahSet = new Set(ayahsInJuz.map(a => `${a.surahNumber}:${a.numberInSurah}`));
+        
+        completedInJuz.forEach(p => {
+          if (juzAyahSet.has(`${p.surahNumber}:${p.ayahNumber}`)) {
+            juzCompletedAyahs++;
+            if (!surahCompletionMap[p.surahNumber]) surahCompletionMap[p.surahNumber] = 0;
+            surahCompletionMap[p.surahNumber]++;
+          }
+        });
+      }
+
+      const surahsWithProgress = surahs.map(s => {
+        return {
+          ...s,
+          totalAyahsInJuz: 0, // Placeholder
+          completedAyahsInJuz: surahCompletionMap[s.number] || 0,
+          isCompleted: false, // Placeholder
+          percentage: 0 // Placeholder
+        };
+      });
+      
+      // Populate totalAyahsInJuz
+      const ayahsInJuz = await prisma.quranAyah.findMany({
+        where: { juz: juzNumber },
+        select: { surahNumber: true }
+      });
+      
+      const surahAyahCounts = {};
+      ayahsInJuz.forEach(a => {
+        if (!surahAyahCounts[a.surahNumber]) surahAyahCounts[a.surahNumber] = 0;
+        surahAyahCounts[a.surahNumber]++;
+      });
+      
+      const finalSurahs = surahsWithProgress.map(s => {
+        const total = surahAyahCounts[s.number] || s.numberOfAyahs; // Fallback to total if mismatch
+        const completed = s.completedAyahsInJuz;
+        return {
+          ...s,
+          numberOfAyahs: s.numberOfAyahs, // Keep original total
+          totalAyahsInJuz: total,
+          completedAyahsInJuz: completed,
+          isCompleted: completed >= total && total > 0,
+          percentage: total > 0 ? Math.round((completed / total) * 100) : 0
+        };
+      });
+
       return {
-        juz: juz || { number: juzNumber, name: `Juz ${juzNumber}` },
-        surahs
+        juz: {
+          ...(juz || { number: juzNumber, name: `Juz ${juzNumber}` }),
+          totalAyahs: juzTotalAyahs,
+          completedAyahs: juzCompletedAyahs,
+          isCompleted: juzCompletedAyahs >= juzTotalAyahs && juzTotalAyahs > 0,
+          percentage: juzTotalAyahs > 0 ? Math.round((juzCompletedAyahs / juzTotalAyahs) * 100) : 0
+        },
+        surahs: finalSurahs
       };
 
     } catch (error) {
@@ -296,10 +381,31 @@ class AmolService {
         }
       });
 
+      let userProgress = [];
+      if (userId) {
+        userProgress = await prisma.userQuranProgress.findMany({
+          where: {
+            userId,
+            surahNumber,
+            isCompleted: true
+          },
+          select: {
+            ayahNumber: true,
+            isCompleted: true
+          }
+        });
+      }
+
       const progressMap = new Map(userProgress.map(p => [p.ayahNumber, p.isCompleted]));
+      const completedCount = userProgress.filter(p => p.isCompleted).length;
 
       return {
-        surah,
+        surah: {
+          ...surah,
+          completedAyahs: completedCount,
+          isCompleted: completedCount === surah.numberOfAyahs,
+          percentage: surah.numberOfAyahs > 0 ? Math.round((completedCount / surah.numberOfAyahs) * 100) : 0
+        },
         ayahs: ayahs.map(ayah => ({
           ...ayah,
           audioUrl: ayah.audioUrl ?? null,

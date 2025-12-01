@@ -75,6 +75,7 @@ router.get('/quran/progress',
 
 //public routes surah by juz
 router.get('/quran/juz/:number',
+  authenticateToken,
   amolRateLimit,
   asyncHandler(amolController.getSurahByJuz)
 );
