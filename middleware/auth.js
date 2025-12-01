@@ -29,7 +29,8 @@ async function authenticateToken(req, res, next) {
     const decoded = jwt.verify(token, config.jwt.secret);
     
     // Get user from cache first
-    let user = await redisUtils.get(cacheKeys.user(decoded.userId));
+    // let user = await redisUtils.get(cacheKeys.user(decoded.userId));
+    let user = null;
     
     if (!user) {
       // Get user from database
@@ -55,7 +56,7 @@ async function authenticateToken(req, res, next) {
       }
       
       // Cache user data
-      await redisUtils.set(cacheKeys.user(user.id), user, 3600); // 1 hour
+      // await redisUtils.set(cacheKeys.user(user.id), user, 3600); // 1 hour
     }
     
     // Attach user to request

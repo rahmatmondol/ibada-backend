@@ -210,6 +210,20 @@ router.post('/:amolId/groups',
   asyncHandler(amolController.createAmolGroup)
 );
 
+// get my group
+router.get('/groups',
+  authenticateToken,
+  amolRateLimit,
+  asyncHandler(amolController.getGroups)
+);
+
+// Get all public groups (across all Amols)
+router.get('/groups/public',
+  authenticateToken,
+  amolRateLimit,
+  asyncHandler(amolController.getAllPublicGroups)
+);
+
 router.get('/:amolId/groups',
   authenticateToken,
   amolRateLimit,

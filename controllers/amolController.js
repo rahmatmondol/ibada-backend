@@ -710,6 +710,23 @@ class AmolController {
     }
   }
 
+  //get all groups
+  async getGroups(req, res, next) {
+    try {
+      const userId = req.user.id;
+
+      const groups = await amolService.getGroups(userId);
+
+      res.json({
+        success: true,
+        message: 'Groups retrieved successfully',
+        data: groups
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
   /**
    * Get Amol groups
    */
@@ -727,6 +744,29 @@ class AmolController {
       res.json({
         success: true,
         message: 'Amol groups retrieved successfully',
+        data: groups
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * Get all public Amol groups (across all Amols)
+   */
+  async getAllPublicGroups(req, res, next) {
+    try {
+      const { page = 1, limit = 20, search } = req.query;
+
+      const groups = await amolService.getAllPublicGroups({
+        page: parseInt(page),
+        limit: parseInt(limit),
+        search
+      });
+
+      res.json({
+        success: true,
+        message: 'Public groups retrieved successfully',
         data: groups
       });
     } catch (error) {

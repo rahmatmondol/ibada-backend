@@ -270,15 +270,15 @@ class AmolService {
         // We can check against the 'ayahs' list we fetched earlier which has surahNumber.
         // Ideally we need ayahNumber (numberInSurah) for accurate check.
         // The 'ayahs' variable above only selected 'surahNumber'. Let's enhance it.
-        
+
         // Refetch ayahs with numberInSurah to accurately filter completion within this Juz
         const ayahsInJuz = await prisma.quranAyah.findMany({
           where: { juz: juzNumber },
           select: { surahNumber: true, numberInSurah: true }
         });
-        
+
         const juzAyahSet = new Set(ayahsInJuz.map(a => `${a.surahNumber}:${a.numberInSurah}`));
-        
+
         completedInJuz.forEach(p => {
           if (juzAyahSet.has(`${p.surahNumber}:${p.ayahNumber}`)) {
             juzCompletedAyahs++;
@@ -297,19 +297,19 @@ class AmolService {
           percentage: 0 // Placeholder
         };
       });
-      
+
       // Populate totalAyahsInJuz
       const ayahsInJuz = await prisma.quranAyah.findMany({
         where: { juz: juzNumber },
         select: { surahNumber: true }
       });
-      
+
       const surahAyahCounts = {};
       ayahsInJuz.forEach(a => {
         if (!surahAyahCounts[a.surahNumber]) surahAyahCounts[a.surahNumber] = 0;
         surahAyahCounts[a.surahNumber]++;
       });
-      
+
       const finalSurahs = surahsWithProgress.map(s => {
         const total = surahAyahCounts[s.number] || s.numberOfAyahs; // Fallback to total if mismatch
         const completed = s.completedAyahsInJuz;
@@ -485,7 +485,7 @@ class AmolService {
       // If we have `UserAmol` tracking progress, we might need to update it.
       // But `UserAmol` structure (currentProgress, etc) depends on how it's defined (targetCount).
       // If Amol type is 'QURAN_READING' and target is points/ayahs, we should update it.
-      
+
       // Find active UserAmols that might be related (e.g. type=QURAN)
       // Assuming we have a way to link Amol to Quran progress. 
       // Since we don't have explicit linking yet, we'll stick to global Quran progress for now.
@@ -523,62 +523,63 @@ class AmolService {
       }));
 
       // Calculate Juz progress (approximate based on ayah mapping)
-      // Ideally we need ayah->juz mapping. We can fetch all ayahs or aggregate from DB.
-      // A raw query might be faster, but let's do it in JS for flexibility or fetch ayah-juz map.
-      // For now, just Surah completion is requested explicitly.
-      // "in the juz show accourding the persantage"
-      // We need to know which ayahs belong to which Juz.
-      // Let's do a grouped count from QuranAyah to get total ayahs per juz
-      
       const ayahsPerJuz = await prisma.quranAyah.groupBy({
         by: ['juz'],
         _count: { id: true }
       });
-      
-      // Get completed ayahs per juz
-      // We need to join userProgress with QuranAyah to get the juz.
-      // Since we can't join easily on this structure in one go without raw query,
-      // let's fetch the completed ayahs with their juz.
-      
-      // Actually, UserQuranProgress only has surahNumber/ayahNumber.
-      // We need to know the Juz for these.
-      // If we have many completions, fetching all might be heavy.
-      // Alternative: Store juzNumber in UserQuranProgress? No, violates normalization.
-      // Let's use a raw query or fetch ayahs for the completed ones.
-      
-      // Optimized: Fetch all ayah-juz mappings once (static data, cacheable) or just for completed ones.
-      // Let's fetch all completed ayahs' juz info.
-      
-      const completedAyahDetails = await prisma.quranAyah.findMany({
-        where: {
-          OR: progress.map(p => ({ surahNumber: p.surahNumber, numberInSurah: p.ayahNumber }))
-        },
-        select: { juz: true }
+
+      const completedAyahRecords = await prisma.userQuranProgress.findMany({
+        where: { userId, isCompleted: true },
+        select: { surahNumber: true, ayahNumber: true }
       });
-      
+
+      // Let's fetch all ayahs basic info (id, juz, surahNumber, numberInSurah) to map
+      const allAyahs = await prisma.quranAyah.findMany({
+        select: { juz: true, surahNumber: true, numberInSurah: true }
+      });
+
+      // Create a map for quick lookup: `${surah}_${ayah}` -> juz
+      const ayahJuzMap = new Map();
+      allAyahs.forEach(a => {
+        ayahJuzMap.set(`${a.surahNumber}_${a.numberInSurah}`, a.juz);
+      });
+
       const juzProgress = {};
-      completedAyahDetails.forEach(a => {
-        if (a.juz) {
-          if (!juzProgress[a.juz]) juzProgress[a.juz] = 0;
-          juzProgress[a.juz]++;
+      completedAyahRecords.forEach(p => {
+        const key = `${p.surahNumber}_${p.ayahNumber}`;
+        const juz = ayahJuzMap.get(key);
+        if (juz) {
+          if (!juzProgress[juz]) juzProgress[juz] = 0;
+          juzProgress[juz]++;
         }
       });
-      
-      const juzCompletion = ayahsPerJuz.map(j => ({
-        juz: j.juz,
-        totalAyahs: j._count.id,
-        completedAyahs: juzProgress[j.juz] || 0,
-        percentage: j._count.id > 0 ? Math.round(((juzProgress[j.juz] || 0) / j._count.id) * 100) : 0
-      })).sort((a, b) => a.juz - b.juz);
+
+      const juzCompletion = await Promise.all(ayahsPerJuz.map(async (j) => {
+        const juzNum = j.juz;
+        const total = j._count.id;
+        const completed = juzProgress[juzNum] || 0;
+
+        // Get Juz metadata (name)
+        const juzMeta = await prisma.quranJuz.findUnique({ where: { number: juzNum } });
+
+        return {
+          juzNumber: juzNum,
+          name: juzMeta?.name || `Juz ${juzNum}`,
+          totalAyahs: total,
+          completedAyahs: completed,
+          isCompleted: completed >= total && total > 0,
+          percentage: total > 0 ? Math.round((completed / total) * 100) : 0
+        };
+      }));
 
       return {
-        surahs: surahCompletion,
-        juzs: juzCompletion,
-        totalCompletedAyahs: progress.length
+        completedAyahs: completedAyahRecords, // Return the list of completed ayahs
+        surahCompletion: surahCompletion.sort((a, b) => a.number - b.number),
+        juzCompletion: juzCompletion.sort((a, b) => a.juzNumber - b.juzNumber)
       };
-
     } catch (error) {
-      throw new ApiError(500, 'Failed to fetch Quran progress', ErrorCodes.DATABASE_ERROR);
+      console.error('Error in getUserQuranProgress:', error);
+      throw new ApiError(500, 'Failed to get Quran progress', ErrorCodes.DATABASE_ERROR);
     }
   }
 
@@ -1668,7 +1669,8 @@ class AmolService {
         amolId,
         createdBy: userId,
         targetCount: amol.targetCount, // Use the Amol's target count for the group
-        maxMembers: data.maxMembers || 50
+        maxMembers: data.maxMembers || 50,
+        isPrivate: data.isPrivate || false
       },
       include: {
         amol: true,
@@ -1699,6 +1701,37 @@ class AmolService {
     return group;
   }
 
+  // Get all groups for a user
+  async getGroups(userId) {
+    const groups = await prisma.amolGroup.findMany({
+      where: {
+        members: {
+          some: {
+            userId
+          }
+        }
+      },
+      include: {
+        amol: true,
+        creator: {
+          select: {
+            id: true,
+            // username: true, // Username field does not exist in User model
+            firstName: true,
+            lastName: true
+          }
+        },
+        _count: {
+          select: {
+            members: true
+          }
+        }
+      }
+    });
+
+    return groups;
+  }
+
   /**
    * Get Amol groups
    */
@@ -1722,13 +1755,105 @@ class AmolService {
       prisma.amolGroup.findMany({
         where,
         include: {
-          createdBy: {
+          creator: {
             select: {
               id: true,
-              username: true,
+              // username: true, // Username field does not exist in User model
               firstName: true,
               lastName: true
             }
+          },
+          members: {
+            select: {
+              user: {
+                select: {
+                  id: true,
+                  firstName: true,
+                  lastName: true,
+                  profilePicture: true
+                }
+              },
+              joinedAt: true,
+              contribution: true
+            },
+            take: 5 // Limit members preview
+          },
+          _count: {
+            select: {
+              members: true
+            }
+          }
+        },
+        orderBy: {
+          createdAt: 'desc'
+        },
+        skip,
+        take: limit
+      }),
+      prisma.amolGroup.count({ where })
+    ]);
+
+    return {
+      groups,
+      pagination: {
+        page,
+        limit,
+        total,
+        pages: Math.ceil(total / limit)
+      }
+    };
+  }
+
+  /**
+   * Get all public Amol groups
+   */
+  async getAllPublicGroups(options = {}) {
+    const { page = 1, limit = 20, search } = options;
+    const skip = (page - 1) * limit;
+
+    const where = {
+      isPrivate: false,
+      isActive: true
+    };
+
+    if (search) {
+      where.OR = [
+        { name: { contains: search, mode: 'insensitive' } },
+        { description: { contains: search, mode: 'insensitive' } }
+      ];
+    }
+
+    const [groups, total] = await Promise.all([
+      prisma.amolGroup.findMany({
+        where,
+        include: {
+          amol: {
+            select: {
+              id: true,
+              title: true,
+              imageUrl: true
+            }
+          },
+          creator: {
+            select: {
+              id: true,
+              firstName: true,
+              lastName: true
+            }
+          },
+          members: {
+            select: {
+              user: {
+                select: {
+                  id: true,
+                  firstName: true,
+                  lastName: true,
+                  profilePicture: true
+                }
+              },
+              joinedAt: true
+            },
+            take: 5
           },
           _count: {
             select: {
@@ -1816,7 +1941,7 @@ class AmolService {
         user: {
           select: {
             id: true,
-            username: true,
+            // username: true, // Username field does not exist in User model
             firstName: true,
             lastName: true
           }
@@ -1850,7 +1975,7 @@ class AmolService {
             createdBy: {
               select: {
                 id: true,
-                username: true,
+                // username: true, // Username field does not exist in User model
                 firstName: true,
                 lastName: true
               }
@@ -2019,945 +2144,5 @@ class AmolService {
       throw new ApiError(500, 'Failed to get user points', ErrorCodes.DATABASE_ERROR);
     }
   }
-
-  /**
-   * Get user's Quran progress
-   */
-  async getUserQuranProgress(userId) {
-    try {
-      // Get user's completed ayahs
-      const progress = await prisma.userQuranProgress.findMany({
-        where: {
-          userId,
-          isCompleted: true
-        },
-        select: {
-          surahNumber: true,
-          ayahNumber: true,
-          completedAt: true
-        }
-      });
-
-      // Get Surah and Juz metadata to calculate completion
-      const [surahs, juzs] = await Promise.all([
-        prisma.quranSurah.findMany({
-          select: {
-            number: true,
-            numberOfAyahs: true
-          }
-        }),
-        prisma.quranJuz.findMany({
-          include: {
-            _count: {
-              select: { ayahs: true }
-            }
-          }
-        })
-      ]);
-
-      // Calculate Surah completion
-      const surahProgress = {};
-      progress.forEach(p => {
-        if (!surahProgress[p.surahNumber]) surahProgress[p.surahNumber] = 0;
-        surahProgress[p.surahNumber]++;
-      });
-
-      const surahCompletion = surahs.map(s => ({
-        surahNumber: s.number,
-        totalAyahs: s.numberOfAyahs,
-        completedAyahs: surahProgress[s.number] || 0,
-        isCompleted: (surahProgress[s.number] || 0) >= s.numberOfAyahs,
-        percentage: s.numberOfAyahs > 0 ? Math.round(((surahProgress[s.number] || 0) / s.numberOfAyahs) * 100) : 0
-      })).filter(s => s.completedAyahs > 0);
-
-      // Calculate Juz completion
-      // We need to map ayahs to juz. Since we don't store juz in UserQuranProgress,
-      // we need to fetch the juz for completed ayahs or rely on static data.
-      // Fetching all ayahs to map them might be heavy.
-      // Let's fetch Juz info for completed ayahs only.
-      
-      const completedAyahDetails = await prisma.quranAyah.findMany({
-        where: {
-          OR: progress.map(p => ({ surahNumber: p.surahNumber, numberInSurah: p.ayahNumber }))
-        },
-        select: { juz: true }
-      });
-      
-      const juzProgressMap = {};
-      completedAyahDetails.forEach(a => {
-        if (a.juz) {
-          if (!juzProgressMap[a.juz]) juzProgressMap[a.juz] = 0;
-          juzProgressMap[a.juz]++;
-        }
-      });
-      
-      const juzCompletion = juzs.map(j => ({
-        juzNumber: j.number,
-        totalAyahs: j._count.ayahs,
-        completedAyahs: juzProgressMap[j.number] || 0,
-        isCompleted: (juzProgressMap[j.number] || 0) >= j._count.ayahs,
-        percentage: j._count.ayahs > 0 ? Math.round(((juzProgressMap[j.number] || 0) / j._count.ayahs) * 100) : 0
-      })).filter(j => j.completedAyahs > 0);
-
-      return {
-        completedAyahs: progress,
-        surahProgress: surahCompletion,
-        juzProgress: juzCompletion
-      };
-    } catch (error) {
-      throw new ApiError(500, 'Failed to get Quran progress', ErrorCodes.DATABASE_ERROR);
-    }
-  }
-
-  // ===== Quran selection management =====
-  async setQuranSelection(amolId, selectionData) {
-    try {
-      const { selectionType, juzNumber, surahNumber, startAyahNumber, endAyahNumber, ayahIds, metadata } = selectionData;
-      const defaultEdition = process.env.DEFAULT_QURAN_EDITION || 'quran-uthmani';
-
-      if (typeof juzNumber === 'number') {
-        const existingJuz = await prisma.quranJuz.findUnique({ where: { number: juzNumber } });
-        if (!existingJuz) {
-          try {
-            await this.importJuzFromEdition(defaultEdition, juzNumber);
-          } catch (e) {
-            await prisma.quranJuz.upsert({
-              where: { number: juzNumber },
-              update: {},
-              create: {
-                number: juzNumber,
-                name: `Juz ${juzNumber}`,
-                startSurahNumber: 1,
-                startAyahNumber: 1,
-                endSurahNumber: 1,
-                endAyahNumber: 1
-              }
-            });
-          }
-        }
-      }
-
-      if (typeof surahNumber === 'number') {
-        const existingSurah = await prisma.quranSurah.findUnique({ where: { number: surahNumber } });
-        if (!existingSurah) {
-          try {
-            await this.importSurahFromEdition(defaultEdition, surahNumber);
-          } catch (e) {
-            await prisma.quranSurah.upsert({
-              where: { number: surahNumber },
-              update: {},
-              create: {
-                number: surahNumber,
-                name: `Surah ${surahNumber}`,
-                englishName: null,
-                englishNameTranslation: null,
-                revelationType: null,
-                numberOfAyahs: 0
-              }
-            });
-          }
-        }
-      }
-
-      const payload = {
-        selectionType,
-        startAyahNumber: startAyahNumber ?? null,
-        endAyahNumber: endAyahNumber ?? null,
-        ayahIds: Array.isArray(ayahIds) ? JSON.stringify(ayahIds) : ayahIds ?? null,
-        metadata: typeof metadata === 'object' ? JSON.stringify(metadata) : metadata ?? null,
-        amol: { connect: { id: amolId } }
-      };
-
-      if (typeof surahNumber === 'number') {
-        payload.surah = { connect: { number: surahNumber } };
-      }
-
-      if (typeof juzNumber === 'number') {
-        payload.juz = { connect: { number: juzNumber } };
-      }
-
-      // Upsert single selection per Amol for simplicity
-      const existing = await prisma.amolQuranSelection.findFirst({ where: { amolId } });
-      let selection;
-      if (existing) {
-        selection = await prisma.amolQuranSelection.update({
-          where: { id: existing.id },
-          data: payload
-        });
-      } else {
-        selection = await prisma.amolQuranSelection.create({ data: payload });
-      }
-
-      return selection;
-    } catch (error) {
-      throw new ApiError(500, 'Failed to set Quran selection', ErrorCodes.DATABASE_ERROR);
-    }
-  }
-
-  async toggleAyahCompletion(userId, surahNumber, ayahNumber) {
-    try {
-      // Check if already completed
-      const existing = await prisma.userQuranProgress.findFirst({
-        where: {
-          userId,
-          surahNumber,
-          ayahNumber
-        }
-      });
-
-      // Fetch ayah details for points
-      const ayah = await prisma.quranAyah.findUnique({
-        where: {
-          surahNumber_numberInSurah: {
-            surahNumber,
-            numberInSurah: ayahNumber
-          }
-        },
-        select: {
-          point: true,
-          juz: true
-        }
-      });
-      
-      const ayahPoints = ayah?.point || 0;
-      let isCompleted = false;
-
-      if (existing) {
-        // Toggle OFF: delete progress
-        await prisma.userQuranProgress.delete({
-          where: { id: existing.id }
-        });
-        isCompleted = false;
-      } else {
-        // Toggle ON: create progress
-        await prisma.userQuranProgress.create({
-          data: {
-            userId,
-            surahNumber,
-            ayahNumber,
-            isCompleted: true,
-            completedAt: new Date()
-          }
-        });
-        isCompleted = true;
-      }
-
-      // Update user's active Quran Amols
-      // Find all active UserAmols for this user
-      const userAmols = await prisma.userAmol.findMany({
-        where: {
-          userId,
-          isCompleted: false, // Only update active Amols
-          amol: {
-            isActive: true
-            // We need to filter by Quran type amols ideally, but 'type' is generic.
-            // We'll check for QuranSelection existence below.
-          }
-        },
-        include: {
-          amol: true
-        }
-      });
-
-      for (const ua of userAmols) {
-        let matchesSelection = false;
-
-        // Check AmolQuranSelection
-        const qSelection = await prisma.amolQuranSelection.findFirst({
-          where: { amolId: ua.amolId }
-        });
-
-        if (qSelection) {
-          if (qSelection.selectionType === 'SURAH' && qSelection.surahNumber === surahNumber) {
-            matchesSelection = true;
-          } else if (qSelection.selectionType === 'JUZ' && qSelection.juzNumber === ayah?.juz) {
-            matchesSelection = true;
-          } else if (qSelection.selectionType === 'RANGE' && qSelection.surahNumber === surahNumber) {
-            if (ayahNumber >= (qSelection.startAyahNumber || 1) && 
-                ayahNumber <= (qSelection.endAyahNumber || 9999)) {
-              matchesSelection = true;
-            }
-          } else if (qSelection.selectionType === 'LIST' && qSelection.ayahIds) {
-             const ids = JSON.parse(qSelection.ayahIds); // Array of {surahNumber, ayahNumber}
-             if (Array.isArray(ids) && ids.some(a => a.surahNumber === surahNumber && a.ayahNumber === ayahNumber)) {
-               matchesSelection = true;
-             }
-          }
-        }
-
-        // Check AmolJuzSelection (legacy/alternative)
-        if (!matchesSelection) {
-          const jSelection = await prisma.amolJuzSelection.findFirst({
-            where: { amolId: ua.amolId, juzNumber: ayah?.juz }
-          });
-          if (jSelection) matchesSelection = true;
-        }
-
-        if (matchesSelection) {
-          const pointsChange = isCompleted ? ayahPoints : -ayahPoints;
-          const progressChange = isCompleted ? 1 : -1;
-
-          // Update UserAmol
-          const newProgress = Math.max(0, ua.currentProgress + progressChange);
-          const newPoints = Math.max(0, (ua.pointsEarned || 0) + pointsChange);
-          const amolCompleted = newProgress >= ua.amol.targetCount;
-
-          await prisma.userAmol.update({
-            where: { id: ua.id },
-            data: {
-              currentProgress: newProgress,
-              pointsEarned: newPoints,
-              isCompleted: amolCompleted,
-              completedAt: amolCompleted ? new Date() : null,
-              lastCompletedDate: amolCompleted ? new Date() : ua.lastCompletedDate,
-              updatedAt: new Date()
-            }
-          });
-
-          // If points changed, update User total points
-          if (pointsChange !== 0) {
-             await prisma.user.update({
-               where: { id: userId },
-               data: {
-                 totalPoints: { increment: pointsChange }
-               }
-             });
-          }
-        }
-      }
-
-      return { isCompleted };
-    } catch (error) {
-      console.error(error);
-      throw new ApiError(500, 'Failed to toggle ayah completion', ErrorCodes.DATABASE_ERROR);
-    }
-  }
-
-  async getQuranSelection(amolId) {
-    try {
-      const selection = await prisma.amolQuranSelection.findFirst({ where: { amolId } });
-      if (!selection) {
-        return null;
-      }
-      return {
-        ...selection,
-        ayahIds: selection.ayahIds ? JSON.parse(selection.ayahIds) : null,
-        metadata: selection.metadata ? JSON.parse(selection.metadata) : null
-      };
-    } catch (error) {
-      throw new ApiError(500, 'Failed to get Quran selection', ErrorCodes.DATABASE_ERROR);
-    }
-  }
-
-  async deleteQuranSelection(amolId) {
-    try {
-      const existing = await prisma.amolQuranSelection.findFirst({ where: { amolId } });
-      if (!existing) return true;
-      await prisma.amolQuranSelection.delete({ where: { id: existing.id } });
-      return true;
-    } catch (error) {
-      throw new ApiError(500, 'Failed to delete Quran selection', ErrorCodes.DATABASE_ERROR);
-    }
-  }
-
-  async buildSelectionTree(selection) {
-    const type = selection.selectionType;
-    if (type === 'JUZ' && selection.juzNumber) {
-      const juz = await prisma.quranJuz.findUnique({
-        where: { number: selection.juzNumber }
-      });
-      const ayahs = await prisma.quranAyah.findMany({
-        where: { juz: selection.juzNumber },
-        orderBy: [{ surahNumber: 'asc' }, { numberInSurah: 'asc' }]
-      });
-      const surahNumbers = [...new Set(ayahs.map(a => a.surahNumber))];
-      const surahs = await prisma.quranSurah.findMany({ where: { number: { in: surahNumbers } } });
-      const surahMap = new Map(surahs.map(s => [s.number, s]));
-      const grouped = surahNumbers.map(num => {
-        const s = surahMap.get(num);
-        const sAyahs = ayahs
-          .filter(a => a.surahNumber === num)
-          .map(a => ({
-            number: a.number,
-            text: a.text,
-            numberInSurah: a.numberInSurah,
-            juz: a.juz,
-            manzil: a.manzil,
-            page: a.page,
-            ruku: a.ruku,
-            sajda: a.sajda,
-            hizbQuarter: a.hizbQuarter,
-            point: a.point
-          }));
-        return {
-          name: s?.name || null,
-          englishName: s?.englishName || null,
-          englishNameTranslation: s?.englishNameTranslation || null,
-          numberOfAyahs: s?.numberOfAyahs || sAyahs.length,
-          revelationType: s?.revelationType || null,
-          ayahs: sAyahs
-        };
-      });
-      const surahCount = grouped.length;
-      return { juz: { name: juz?.name || null, surahCount }, surahs: grouped };
-    }
-    if (type === 'SURAH' && selection.surahNumber) {
-      const surah = await prisma.quranSurah.findUnique({ where: { number: selection.surahNumber } });
-      const where = { surahNumber: selection.surahNumber };
-      if (selection.startAyahNumber && selection.endAyahNumber) {
-        Object.assign(where, {
-          numberInSurah: { gte: selection.startAyahNumber, lte: selection.endAyahNumber }
-        });
-      }
-      const ayahs = await prisma.quranAyah.findMany({ where, orderBy: { numberInSurah: 'asc' } });
-      const mapped = ayahs.map(a => ({
-        id: a.id,
-        surahNumber: a.surahNumber,
-        numberInSurah: a.numberInSurah,
-        text: a.text,
-        audioUrl: a.audioUrl ? generateAudioUrl(a.audioUrl) : null,
-        translations: a.translations ? JSON.parse(a.translations) : null,
-        juz: a.juz,
-        page: a.page,
-        sajda: a.sajda,
-        manzil: a.manzil,
-        ruku: a.ruku,
-        hizbQuarter: a.hizbQuarter,
-        point: a.point,
-        number: a.number
-      }));
-      return {
-        type,
-        surah: {
-          number: surah?.number || selection.surahNumber,
-          name: surah?.name || null,
-          englishName: surah?.englishName || null,
-          englishNameTranslation: surah?.englishNameTranslation || null,
-          revelationType: surah?.revelationType || null,
-          numberOfAyahs: surah?.numberOfAyahs || mapped.length,
-          ayahs: mapped
-        }
-      };
-    }
-    if (type === 'RANGE' && selection.surahNumber && selection.startAyahNumber && selection.endAyahNumber) {
-      const surah = await prisma.quranSurah.findUnique({ where: { number: selection.surahNumber } });
-      const ayahs = await prisma.quranAyah.findMany({
-        where: {
-          surahNumber: selection.surahNumber,
-          numberInSurah: { gte: selection.startAyahNumber, lte: selection.endAyahNumber }
-        },
-        orderBy: { numberInSurah: 'asc' }
-      });
-      const mapped = ayahs.map(a => ({
-        id: a.id,
-        surahNumber: a.surahNumber,
-        numberInSurah: a.numberInSurah,
-        text: a.text,
-        audioUrl: a.audioUrl ? generateAudioUrl(a.audioUrl) : null,
-        translations: a.translations ? JSON.parse(a.translations) : null,
-        juz: a.juz,
-        page: a.page,
-        sajda: a.sajda,
-        manzil: a.manzil,
-        ruku: a.ruku,
-        hizbQuarter: a.hizbQuarter,
-        point: a.point,
-        number: a.number
-      }));
-      return {
-        type,
-        surah: {
-          number: surah?.number || selection.surahNumber,
-          name: surah?.name || null,
-          englishName: surah?.englishName || null,
-          englishNameTranslation: surah?.englishNameTranslation || null,
-          revelationType: surah?.revelationType || null,
-          numberOfAyahs: surah?.numberOfAyahs || mapped.length,
-          ayahs: mapped
-        }
-      };
-    }
-    if (type === 'LIST' && selection.ayahIds) {
-      let ids;
-      try { ids = JSON.parse(selection.ayahIds); } catch { ids = []; }
-      const pairs = Array.isArray(ids) ? ids : [];
-      const ayahs = await prisma.quranAyah.findMany({
-        where: {
-          OR: pairs.map(p => ({ surahNumber: p.surahNumber, numberInSurah: p.ayahNumber }))
-        },
-        orderBy: [{ surahNumber: 'asc' }, { numberInSurah: 'asc' }]
-      });
-      const surahNumbers = [...new Set(ayahs.map(a => a.surahNumber))];
-      const surahs = await prisma.quranSurah.findMany({ where: { number: { in: surahNumbers } } });
-      const surahMap = new Map(surahs.map(s => [s.number, s]));
-      const grouped = surahNumbers.map(num => {
-        const s = surahMap.get(num);
-        const sAyahs = ayahs.filter(a => a.surahNumber === num).map(a => ({
-          id: a.id,
-          surahNumber: a.surahNumber,
-          numberInSurah: a.numberInSurah,
-          text: a.text,
-          audioUrl: a.audioUrl ? generateAudioUrl(a.audioUrl) : null,
-          translations: a.translations ? JSON.parse(a.translations) : null,
-          juz: a.juz,
-          page: a.page,
-          sajda: a.sajda,
-          manzil: a.manzil,
-          ruku: a.ruku,
-          hizbQuarter: a.hizbQuarter,
-          point: a.point,
-          number: a.number
-        }));
-        return {
-          number: s?.number || num,
-          name: s?.name || null,
-          englishName: s?.englishName || null,
-          englishNameTranslation: s?.englishNameTranslation || null,
-          revelationType: s?.revelationType || null,
-          numberOfAyahs: s?.numberOfAyahs || sAyahs.length,
-          ayahs: sAyahs
-        };
-      });
-      return { type, surahs: grouped };
-    }
-    return null;
-  }
-
-  // ===== Import Quran data from alquran.cloud =====
-  async importSurahFromEdition(editionId, surahNumber, totalPoints = null, hadith = null) {
-    try {
-      const url = `https://api.alquran.cloud/v1/surah/${surahNumber}/${editionId}`;
-      const resp = await fetch(url);
-      if (!resp.ok) throw new ApiError(resp.status, 'Failed to fetch surah from edition');
-      const json = await resp.json();
-      const data = json.data;
-
-      // Upsert Surah metadata
-      await prisma.quranSurah.upsert({
-        where: { number: data.number },
-        update: {
-          name: data.name,
-          englishName: data.englishName || null,
-          englishNameTranslation: data.englishNameTranslation || null,
-          revelationType: data.revelationType || null,
-          numberOfAyahs: data.numberOfAyahs,
-          totalPoints: totalPoints !== null ? totalPoints : undefined,
-          hadith: hadith !== null ? hadith : undefined
-        },
-        create: {
-          number: data.number,
-          name: data.name,
-          englishName: data.englishName || null,
-          englishNameTranslation: data.englishNameTranslation || null,
-          revelationType: data.revelationType || null,
-          numberOfAyahs: data.numberOfAyahs,
-          totalPoints: totalPoints !== null ? totalPoints : undefined,
-          hadith: hadith !== null ? hadith : undefined 
-        }
-      });
-
-      // Fetch additional data: translations and audio
-      // We'll fetch a few common translations to embed directly
-      // English (Sahih International), French, Urdu, Indonesian, Arabic (Alafasy), Bengali
-      const additionalEditions = ['en.sahih', 'fr.hamidullah', 'ur.jalandhry', 'id.indonesian', 'ar.alafasy', 'bn.bengali'];
-      const additionalData = {};
-
-      await Promise.all(additionalEditions.map(async (ed) => {
-        try {
-          const edUrl = `https://api.alquran.cloud/v1/surah/${surahNumber}/${ed}`;
-          const edResp = await fetch(edUrl);
-          if (edResp.ok) {
-            const edJson = await edResp.json();
-            additionalData[ed] = edJson.data.ayahs;
-          }
-        } catch (err) {
-          console.error(`Failed to fetch extra edition ${ed} for surah ${surahNumber}`, err);
-        }
-      }));
-
-      // Ensure Juz records exist to satisfy ayah.juz foreign key
-      const juzNumbers = [...new Set((data.ayahs || []).map(a => a.juz).filter(j => typeof j === 'number'))];
-      for (const j of juzNumbers) {
-        const ayahsInJuz = (data.ayahs || []).filter(a => a.juz === j);
-        const startAyahNum = ayahsInJuz[0]?.numberInSurah || 1;
-        const endAyahNum = ayahsInJuz[ayahsInJuz.length - 1]?.numberInSurah || startAyahNum;
-        await prisma.quranJuz.upsert({
-          where: { number: j },
-          update: { name: `Juz ${j}` },
-          create: {
-            number: j,
-            name: `Juz ${j}`,
-            surahCount: null,
-            startSurahNumber: data.number,
-            startAyahNumber: startAyahNum,
-            endSurahNumber: data.number,
-            endAyahNumber: endAyahNum
-          }
-        });
-      }
-
-      // Calculate points distribution
-      // If totalPoints is provided, divide equally among ayahs (rounded down)
-      // Remainder can be distributed to the first few ayahs if needed, but floor is simpler
-      const ayahCount = data.ayahs.length;
-      const pointsPerAyah = totalPoints && ayahCount > 0 ? Math.floor(totalPoints / ayahCount) : null;
-
-      // Upsert Ayahs
-      for (let i = 0; i < data.ayahs.length; i++) {
-        const ayah = data.ayahs[i];
-        const translations = {};
-
-        // Collect translations
-        if (additionalData['en.sahih']?.[i]) translations.en = additionalData['en.sahih'][i].text;
-        if (additionalData['fr.hamidullah']?.[i]) translations.fr = additionalData['fr.hamidullah'][i].text;
-        if (additionalData['ur.jalandhry']?.[i]) translations.ur = additionalData['ur.jalandhry'][i].text;
-        if (additionalData['id.indonesian']?.[i]) translations.id = additionalData['id.indonesian'][i].text;
-        if (additionalData['bn.bengali']?.[i]) translations.bn = additionalData['bn.bengali'][i].text;
-
-        // Audio URL
-        const audioUrl = additionalData['ar.alafasy']?.[i]?.audio || null;
-
-        // Determine points for this ayah
-        // Use calculated pointsPerAyah if available, otherwise default to 1
-        // For remainder distribution, we could do: (i < totalPoints % ayahCount) ? pointsPerAyah + 1 : pointsPerAyah
-        // But user just said "devided them", so equal share is likely intended. 
-        // Let's add remainder distribution for exactness if totalPoints is set.
-        let thisAyahPoints = pointsPerAyah;
-        if (totalPoints && ayahCount > 0) {
-          const remainder = totalPoints % ayahCount;
-          if (i < remainder) {
-            thisAyahPoints += 1;
-          }
-        } else {
-           // Fallback if no totalPoints provided: keep existing heuristic or default 1
-           thisAyahPoints = Math.max(1, Math.floor(ayah.text.length / 10));
-        }
-
-        await prisma.quranAyah.upsert({
-          where: { surahNumber_numberInSurah: { surahNumber: data.number, numberInSurah: ayah.numberInSurah } },
-          update: {
-            text: ayah.text,
-            page: ayah.page || null,
-            juz: ayah.juz || null,
-            manzil: ayah.manzil || null,
-            ruku: ayah.ruku || null,
-            hizbQuarter: ayah.hizbQuarter || null,
-            sajda: !!ayah.sajda,
-            number: ayah.number,
-            translations: JSON.stringify(translations),
-            audioUrl: audioUrl,
-            point: thisAyahPoints
-          },
-          create: {
-            number: ayah.number,
-            surahNumber: data.number,
-            numberInSurah: ayah.numberInSurah,
-            text: ayah.text,
-            page: ayah.page || null,
-            juz: ayah.juz || null,
-            manzil: ayah.manzil || null,
-            ruku: ayah.ruku || null,
-            hizbQuarter: ayah.hizbQuarter || null,
-            sajda: !!ayah.sajda,
-            translations: JSON.stringify(translations),
-            audioUrl: audioUrl,
-            point: thisAyahPoints
-          }
-        });
-      }
-
-      return { surahNumber: data.number, numberOfAyahs: data.numberOfAyahs, totalPoints: totalPoints };
-    } catch (error) {
-      if (error instanceof ApiError) throw error;
-      throw new ApiError(500, 'Failed to import surah', ErrorCodes.DATABASE_ERROR);
-    }
-  }
-
-  async importJuzFromEdition(editionId, juzNumber) {
-    try {
-      const url = `https://api.alquran.cloud/v1/juz/${juzNumber}/${editionId}`;
-      const resp = await fetch(url);
-      if (!resp.ok) throw new ApiError(resp.status, 'Failed to fetch juz from edition');
-      const json = await resp.json();
-      const data = json.data;
-
-      // Upsert Juz metadata
-      const surahCount = Array.isArray(data.ayahs)
-        ? [...new Set(data.ayahs.map(a => a.surah?.number).filter(Boolean))].length
-        : null;
-
-      await prisma.quranJuz.upsert({
-        where: { number: data.number },
-        update: {
-          name: `Juz ${data.number}`,
-          surahCount,
-          startSurahNumber: data.ayahs[0]?.surah?.number || 1,
-          startAyahNumber: data.ayahs[0]?.numberInSurah || 1,
-          endSurahNumber: data.ayahs[data.ayahs.length - 1]?.surah?.number || data.ayahs[0]?.surah?.number || 1,
-          endAyahNumber: data.ayahs[data.ayahs.length - 1]?.numberInSurah || data.ayahs.length
-        },
-        create: {
-          number: data.number,
-          name: `Juz ${data.number}`,
-          surahCount,
-          startSurahNumber: data.ayahs[0]?.surah?.number || 1,
-          startAyahNumber: data.ayahs[0]?.numberInSurah || 1,
-          endSurahNumber: data.ayahs[data.ayahs.length - 1]?.surah?.number || data.ayahs[0]?.surah?.number || 1,
-          endAyahNumber: data.ayahs[data.ayahs.length - 1]?.numberInSurah || data.ayahs.length
-        }
-      });
-
-      // Upsert Ayahs in the Juz
-      for (const ayah of data.ayahs) {
-        await prisma.quranAyah.upsert({
-          where: { surahNumber_numberInSurah: { surahNumber: ayah.surah.number, numberInSurah: ayah.numberInSurah } },
-          update: {
-            text: ayah.text,
-            juz: data.number,
-            page: ayah.page || null,
-            manzil: ayah.manzil || null,
-            ruku: ayah.ruku || null,
-            hizbQuarter: ayah.hizbQuarter || null,
-            sajda: !!ayah.sajda,
-            number: ayah.number
-          },
-          create: {
-            number: ayah.number,
-            surahNumber: ayah.surah.number,
-            numberInSurah: ayah.numberInSurah,
-            text: ayah.text,
-            juz: data.number,
-            page: ayah.page || null,
-            manzil: ayah.manzil || null,
-            ruku: ayah.ruku || null,
-            hizbQuarter: ayah.hizbQuarter || null,
-            sajda: !!ayah.sajda
-          }
-        });
-      }
-
-      return { juzNumber: data.number, ayahCount: data.ayahs.length };
-    } catch (error) {
-      if (error instanceof ApiError) throw error;
-      throw new ApiError(500, 'Failed to import juz', ErrorCodes.DATABASE_ERROR);
-    }
-  }
-
-  async setAyahAudio(surahNumber, ayahNumber, filename) {
-    try {
-      const ayah = await prisma.quranAyah.upsert({
-        where: { surahNumber_numberInSurah: { surahNumber, numberInSurah: ayahNumber } },
-        update: { audioUrl: filename },
-        create: { surahNumber, numberInSurah: ayahNumber, text: '', audioUrl: filename }
-      });
-      return {
-        ...ayah,
-        audioUrl: ayah.audioUrl ? generateAudioUrl(ayah.audioUrl) : null
-      };
-    } catch (error) {
-      throw new ApiError(500, 'Failed to set ayah audio', ErrorCodes.DATABASE_ERROR);
-    }
-  }
-
-  async setAyahTranslations(surahNumber, ayahNumber, translations) {
-    try {
-      const ayah = await prisma.quranAyah.upsert({
-        where: { surahNumber_numberInSurah: { surahNumber, numberInSurah: ayahNumber } },
-        update: { translations: JSON.stringify(translations) },
-        create: { surahNumber, numberInSurah: ayahNumber, text: '', translations: JSON.stringify(translations) }
-      });
-      return {
-        ...ayah,
-        translations: ayah.translations ? JSON.parse(ayah.translations) : null
-      };
-    } catch (error) {
-      throw new ApiError(500, 'Failed to set ayah translations', ErrorCodes.DATABASE_ERROR);
-    }
-  }
-
-  async setSurahMetadata(number, data) {
-    try {
-      const surah = await prisma.quranSurah.upsert({
-        where: { number },
-        update: {
-          name: data.name ?? undefined,
-          englishName: data.englishName ?? undefined,
-          englishNameTranslation: data.englishNameTranslation ?? undefined,
-          numberOfAyahs: data.numberOfAyahs ?? undefined,
-          revelationType: data.revelationType ?? undefined
-        },
-        create: {
-          number,
-          name: data.name || `Surah ${number}`,
-          englishName: data.englishName || null,
-          englishNameTranslation: data.englishNameTranslation || null,
-          numberOfAyahs: data.numberOfAyahs || 0,
-          revelationType: data.revelationType || null
-        }
-      });
-      return surah;
-    } catch (error) {
-      throw new ApiError(500, 'Failed to set surah metadata', ErrorCodes.DATABASE_ERROR);
-    }
-  }
-
-  async setJuzMetadata(number, data) {
-    try {
-      const juz = await prisma.quranJuz.upsert({
-        where: { number },
-        update: {
-          name: data.name ?? undefined,
-          surahCount: data.surahCount ?? undefined
-        },
-        create: {
-          number,
-          name: data.name || `Juz ${number}`,
-          surahCount: data.surahCount ?? null,
-          startSurahNumber: 1,
-          startAyahNumber: 1,
-          endSurahNumber: 1,
-          endAyahNumber: 1
-        }
-      });
-      return juz;
-    } catch (error) {
-      throw new ApiError(500, 'Failed to set juz metadata', ErrorCodes.DATABASE_ERROR);
-    }
-  }
-
-  async setAyahMetadata(surahNumber, ayahNumber, data) {
-    try {
-      const ayah = await prisma.quranAyah.upsert({
-        where: { surahNumber_numberInSurah: { surahNumber, numberInSurah: ayahNumber } },
-        update: {
-          number: data.number ?? undefined,
-          text: data.text ?? undefined,
-          juz: data.juz ?? undefined,
-          manzil: data.manzil ?? undefined,
-          page: data.page ?? undefined,
-          ruku: data.ruku ?? undefined,
-          sajda: data.sajda ?? undefined,
-          hizbQuarter: data.hizbQuarter ?? undefined,
-          point: data.point ?? undefined
-        },
-        create: {
-          surahNumber,
-          numberInSurah: ayahNumber,
-          text: data.text || '',
-          number: data.number ?? null,
-          juz: data.juz ?? null,
-          manzil: data.manzil ?? null,
-          page: data.page ?? null,
-          ruku: data.ruku ?? null,
-          sajda: data.sajda ?? false,
-          hizbQuarter: data.hizbQuarter ?? null,
-          point: data.point ?? null
-        }
-      });
-      return ayah;
-    } catch (error) {
-      throw new ApiError(500, 'Failed to set ayah metadata', ErrorCodes.DATABASE_ERROR);
-    }
-  }
-
-  async listEditionLanguages() {
-    const url = 'https://api.alquran.cloud/v1/edition/language';
-    const resp = await fetch(url);
-    if (!resp.ok) throw new ApiError(resp.status, 'Failed to fetch languages');
-    const json = await resp.json();
-    return json.data;
-  }
-
-  async listEditionsByLanguage(language) {
-    const url = `https://api.alquran.cloud/v1/edition/language/${language}`;
-    const resp = await fetch(url);
-    if (!resp.ok) throw new ApiError(resp.status, 'Failed to fetch editions by language');
-    const json = await resp.json();
-    return json.data;
-  }
-
-  async listEditionTypes() {
-    const url = 'https://api.alquran.cloud/v1/edition/type';
-    const resp = await fetch(url);
-    if (!resp.ok) throw new ApiError(resp.status, 'Failed to fetch types');
-    const json = await resp.json();
-    return json.data;
-  }
-
-  async listEditionsByType(type) {
-    const url = `https://api.alquran.cloud/v1/edition/type/${type}`;
-    const resp = await fetch(url);
-    if (!resp.ok) throw new ApiError(resp.status, 'Failed to fetch editions by type');
-    const json = await resp.json();
-    return json.data;
-  }
-
-  async listEditionFormats() {
-    const url = 'https://api.alquran.cloud/v1/edition/format';
-    const resp = await fetch(url);
-    if (!resp.ok) throw new ApiError(resp.status, 'Failed to fetch formats');
-    const json = await resp.json();
-    return json.data;
-  }
-
-  async listEditionsByFormat(format) {
-    const url = `https://api.alquran.cloud/v1/edition/format/${format}`;
-    const resp = await fetch(url);
-    if (!resp.ok) throw new ApiError(resp.status, 'Failed to fetch editions by format');
-    const json = await resp.json();
-    return json.data;
-  }
-  async setJuzSelection(amolId, juzNumber) {
-    try {
-      const defaultEdition = process.env.DEFAULT_QURAN_EDITION || 'quran-uthmani';
-      const existingJuz = await prisma.quranJuz.findUnique({ where: { number: juzNumber } });
-      console.log('existingJuz log', existingJuz)
-      if (!existingJuz) {
-        try { await this.importJuzFromEdition(defaultEdition, juzNumber); }
-        catch {
-          await prisma.quranJuz.upsert({
-            where: { number: juzNumber },
-            update: {},
-            create: {
-              number: juzNumber,
-              name: `Juz ${juzNumber}`,
-              startSurahNumber: 1,
-              startAyahNumber: 1,
-              endSurahNumber: 1,
-              endAyahNumber: 1
-            }
-          });
-        }
-      }
-      const existing = await prisma.amolJuzSelection.findFirst({ where: { amolId } });
-      if (existing) {
-        return prisma.amolJuzSelection.update({ where: { id: existing.id }, data: { juzNumber } });
-      }
-      return prisma.amolJuzSelection.create({ data: { amolId, juzNumber } });
-    } catch (error) {
-      throw new ApiError(500, 'Failed to set Juz selection', ErrorCodes.DATABASE_ERROR);
-    }
-  }
-
-  async getJuzSelection(amolId) {
-    try {
-      const selection = await prisma.amolJuzSelection.findMany({ where: { amolId } });
-      return selection || null;
-    } catch (error) {
-      throw new ApiError(500, 'Failed to get Juz selection', ErrorCodes.DATABASE_ERROR);
-    }
-  }
-
-  async deleteJuzSelection(amolId) {
-    try {
-      const existing = await prisma.amolJuzSelection.findFirst({ where: { amolId } });
-      if (!existing) return true;
-      await prisma.amolJuzSelection.delete({ where: { id: existing.id } });
-      return true;
-    } catch (error) {
-      throw new ApiError(500, 'Failed to delete Juz selection', ErrorCodes.DATABASE_ERROR);
-    }
-  }
 }
-
 module.exports = new AmolService();
