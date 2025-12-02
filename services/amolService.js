@@ -1056,7 +1056,8 @@ class AmolService {
         include: {
           amol: {
             include: {
-              category: true
+              category: true,
+              quranSelections: true
             }
           },
           prayerCompletions: {
@@ -1085,8 +1086,128 @@ class AmolService {
         throw new ApiError(404, 'User Amol not found', ErrorCodes.NOT_FOUND);
       }
 
+      // Check if Amol has Quran Selections
+      const hasQuranSelection = userAmol.amol.quranSelections && userAmol.amol.quranSelections.length > 0;
+      
+      let quranProgress = null;
+      
+      // Force calculation if quranSelections exist OR if user explicitly wants to see quran progress
+      // But logic says "if have quranSelections". 
+      // Maybe the issue is `userAmol.amol.quranSelections` is not loaded or empty?
+      // It is included in `include: { amol: { include: { quranSelections: true } } }` above.
+      
+      if (hasQuranSelection) {
+         const selection = userAmol.amol.quranSelections[0];
+         
+         // Determine the scope based on selection type
+         let scopeAyahs = [];
+         if (selection.selectionType === 'JUZ') {
+           scopeAyahs = await prisma.quranAyah.findMany({
+             where: { juz: selection.juzNumber },
+             select: { surahNumber: true, numberInSurah: true, juz: true }
+           });
+         } else if (selection.selectionType === 'SURAH') {
+           scopeAyahs = await prisma.quranAyah.findMany({
+             where: { surahNumber: selection.surahNumber },
+             select: { surahNumber: true, numberInSurah: true, juz: true }
+           });
+         } else if (selection.selectionType === 'RANGE') {
+           scopeAyahs = await prisma.quranAyah.findMany({
+             where: { 
+               surahNumber: selection.surahNumber,
+               numberInSurah: {
+                 gte: selection.startAyahNumber,
+                 lte: selection.endAyahNumber
+               }
+             },
+             select: { surahNumber: true, numberInSurah: true, juz: true }
+           });
+         } else if (selection.selectionType === 'LIST') {
+            // Handle LIST type if needed, for now simpler logic
+         }
+
+         // Even if scopeAyahs is empty (shouldn't be), we might want to return structure?
+         // But usually if selection exists, scopeAyahs should be populated.
+         
+         if (scopeAyahs.length >= 0) {
+             // --- Hybrid Stats Calculation ---
+             // Root fields: Scoped to Amol (specific goal)
+             // Juz list: Global Quran stats (context)
+             
+             // 1. Global Stats Preparation
+             // Get total ayahs count per Juz (Global)
+             const globalAyahsPerJuz = await prisma.quranAyah.groupBy({
+               by: ['juz'],
+               _count: { id: true }
+             });
+             const globalTotalMap = {};
+             globalAyahsPerJuz.forEach(g => globalTotalMap[g.juz] = g._count.id);
+
+             // Get ALL completed ayahs for this user (Global)
+             const allUserProgress = await prisma.userQuranProgress.findMany({
+               where: { userId, isCompleted: true },
+               select: { surahNumber: true, ayahNumber: true }
+             });
+
+             // Map Ayahs to Juz (Global)
+             const allAyahs = await prisma.quranAyah.findMany({
+               select: { surahNumber: true, numberInSurah: true, juz: true }
+             });
+             const ayahToJuzMap = new Map();
+             allAyahs.forEach(a => ayahToJuzMap.set(`${a.surahNumber}:${a.numberInSurah}`, a.juz));
+
+             // Calculate Global Completion per Juz
+             const globalCompletedMap = {};
+             allUserProgress.forEach(p => {
+               const juz = ayahToJuzMap.get(`${p.surahNumber}:${p.ayahNumber}`);
+               if (juz) {
+                 if (!globalCompletedMap[juz]) globalCompletedMap[juz] = 0;
+                 globalCompletedMap[juz]++;
+               }
+             });
+
+             // 2. Generate Full Juz List (Global Stats)
+             const allJuzs = await prisma.quranJuz.findMany({
+               orderBy: { number: 'asc' },
+               select: { number: true, name: true }
+             });
+             const juzMetaMap = new Map(allJuzs.map(j => [j.number, j]));
+
+             const juzsList = [];
+             for (let i = 1; i <= 30; i++) {
+               const meta = juzMetaMap.get(i);
+               const total = globalTotalMap[i] || 0;
+               const completed = globalCompletedMap[i] || 0;
+               
+               juzsList.push({
+                 juzNumber: i,
+                 name: meta?.name || `Juz ${i}`,
+                 totalAyahs: total,
+                 completedAyahs: completed,
+                 percentage: total > 0 ? Math.round((completed / total) * 100) : 0,
+                 isCompleted: total > 0 && completed >= total
+               });
+             }
+
+             // --- Global Stats (Root Fields) ---
+             // User wants the main quranProgress to reflect global Quran status, not just the scope.
+             // Summing up global totals.
+             const globalTotalAyahs = Object.values(globalTotalMap).reduce((a, b) => a + b, 0);
+             const globalCompletedAyahs = allUserProgress.length;
+ 
+             quranProgress = {
+               totalAyahs: globalTotalAyahs,
+               completedAyahs: globalCompletedAyahs,
+               percentage: globalTotalAyahs > 0 ? Math.round((globalCompletedAyahs / globalTotalAyahs) * 100) : 0,
+               isCompleted: globalTotalAyahs > 0 && globalCompletedAyahs >= globalTotalAyahs,
+               juzs: juzsList
+             };
+          }
+      }
+
       return {
         ...userAmol,
+        quranProgress,
         amol: {
           ...userAmol.amol,
           imageUrl: userAmol.amol.imageUrl ? generateImageUrl(userAmol.amol.imageUrl) : null
