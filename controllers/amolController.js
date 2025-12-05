@@ -426,6 +426,25 @@ class AmolController {
     }
   }
 
+  //incrementDhikrProgress
+  async incrementDhikrProgress(req, res, next) {
+    try {
+      const { id } = req.params;
+      const userId = req.user.id;
+      const incrementData = req.body;
+
+      const result = await amolService.incrementDhikrProgress(userId, id, incrementData);
+
+      res.json({
+        success: true,
+        message: 'Dhikr progress incremented successfully',
+        data: result
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
   /**
    * Get user's Amol progress
    */
@@ -714,13 +733,18 @@ class AmolController {
   async getGroups(req, res, next) {
     try {
       const userId = req.user.id;
+      const { page = 1, limit = 20, search } = req.query;
 
-      const groups = await amolService.getGroups(userId);
+      const result = await amolService.getGroups(userId, {
+        page: parseInt(page),
+        limit: parseInt(limit),
+        search
+      });
 
       res.json({
         success: true,
         message: 'Groups retrieved successfully',
-        data: groups
+        data: result,
       });
     } catch (error) {
       next(error);
@@ -768,6 +792,25 @@ class AmolController {
         success: true,
         message: 'Public groups retrieved successfully',
         data: groups
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * Get Group Details
+   */
+  async getGroupDetails(req, res, next) {
+    try {
+      const { groupId } = req.params;
+
+      const group = await amolService.getGroupDetails(groupId);
+
+      res.json({
+        success: true,
+        message: 'Group details retrieved successfully',
+        data: group
       });
     } catch (error) {
       next(error);

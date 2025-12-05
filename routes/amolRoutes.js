@@ -103,6 +103,15 @@ router.put('/:id/increment',
   asyncHandler(amolController.incrementProgress)
 );
 
+// dhikr count update
+router.put('/:id/dhikr',
+  authenticateToken,
+  requireVerification,
+  validateAmolIncrement,
+  completionRateLimit,
+  asyncHandler(amolController.incrementDhikrProgress)
+);
+
 router.get('/:id/progress',
   authenticateToken,
   amolRateLimit,
@@ -234,6 +243,12 @@ router.get('/:amolId/user-groups',
   authenticateToken,
   amolRateLimit,
   asyncHandler(amolController.getUserAmolGroups)
+);
+
+router.get('/groups/:groupId',
+  authenticateToken,
+  amolRateLimit,
+  asyncHandler(amolController.getGroupDetails)
 );
 
 router.post('/groups/:groupId/join',

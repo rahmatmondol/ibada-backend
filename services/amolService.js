@@ -110,20 +110,34 @@ class AmolService {
               userAmols: true
             }
           },
-          ...(userId && {
-            wishlistItems: {
-              where: {
-                userId: userId
-              },
-              select: {
-                id: true
-              }
+          wishlistItems: {
+            where: {
+              amolId: amolId
+            },
+            select: {
+              id: true
             }
-          }),
+          },
           juzSelections: {
             select: {
               id: true,
               juzNumber: true
+            }
+          },
+          dhikr: {
+            select: {
+              title: true,
+              description: true,
+              targetCount: true,
+            }
+          },
+          userAmols: {
+            where: {
+              amolId: amolId
+            },
+            select: {
+              isCompleted: true,
+              currentProgress: true,
             }
           }
         }
@@ -190,14 +204,15 @@ class AmolService {
         ...amol,
         imageUrl: amol.imageUrl ? generateImageUrl(amol.imageUrl) : null,
         participantCount: amol._count.userAmols,
-        inWishlist: userId ? amol.wishlistItems?.length > 0 : false,
+        inWishlist: amol.wishlistItems?.length > 0,
+        isJoined: amol.userAmols?.length > 0,
         wishlistItems: undefined,
         juzs: juzs ?? null,
         relatedAmols: relatedAmols.map(relatedAmol => ({
           ...relatedAmol,
           imageUrl: relatedAmol.imageUrl ? generateImageUrl(relatedAmol.imageUrl) : null,
           participantCount: relatedAmol._count.userAmols,
-          inWishlist: userId ? relatedAmol.wishlistItems?.length > 0 : false,
+          inWishlist: relatedAmol.wishlistItems?.length > 0,
           wishlistItems: undefined
         })),
       };
@@ -588,8 +603,46 @@ class AmolService {
    */
   async createAmol(amolData) {
     try {
+      const { dhikrs, dhikr, ...data } = amolData; // Extract dhikrs (array) or dhikr (obj)
+
+      // Determine Dhikr creation data
+      let dhikrCreateInput = null;
+
+      // Priority 1: Single dhikr object provided
+      if (dhikr) {
+        dhikrCreateInput = {
+          title: dhikr.title,
+          description: dhikr.description,
+          targetCount: dhikr.targetCount
+        };
+      }
+      // Priority 2: Dhikrs array provided (take first one as we only support singular now)
+      else if (dhikrs && dhikrs.length > 0) {
+        const d = dhikrs[0];
+        dhikrCreateInput = {
+          title: d.title,
+          description: d.description,
+          targetCount: d.targetCount
+        };
+      }
+      // Priority 3: Fallback to Amol data if type is dhikr
+      else if (data.amolType === 'dhikr') {
+        dhikrCreateInput = {
+          title: data.title,
+          description: data.description,
+          targetCount: data.targetCount || 100
+        };
+      }
+
       const amol = await prisma.amol.create({
-        data: amolData,
+        data: {
+          ...data,
+          ...(dhikrCreateInput && {
+            dhikr: {
+              create: dhikrCreateInput
+            }
+          })
+        },
         include: {
           category: {
             select: {
@@ -597,7 +650,8 @@ class AmolService {
               name: true,
               description: true
             }
-          }
+          },
+          dhikr: true
         }
       });
 
@@ -615,11 +669,48 @@ class AmolService {
    */
   async updateAmol(amolId, updateData) {
     try {
-      const { categoryId, type, difficulty, ...data } = updateData;
+      const { categoryId, type, difficulty, dhikrs, dhikr, ...data } = updateData;
 
       // Parse integer fields
       if (data.rewardPoints) data.rewardPoints = parseInt(data.rewardPoints);
       if (data.targetCount) data.targetCount = parseInt(data.targetCount);
+
+      // Fetch existing Amol to check type and get current values for syncing
+      const currentAmol = await prisma.amol.findUnique({
+        where: { id: amolId },
+        select: { amolType: true, title: true, description: true, targetCount: true }
+      });
+
+      if (!currentAmol) {
+        throw new ApiError(404, 'Amol not found', ErrorCodes.NOT_FOUND);
+      }
+
+      // Determine effective type
+      const effectiveType = data.amolType || currentAmol.amolType;
+
+      // Sync Dhikr if type is 'dhikr'
+      if (effectiveType === 'dhikr') {
+        // Determine values to use (update data takes precedence, fallback to existing)
+        const title = data.title !== undefined ? data.title : currentAmol.title;
+        const description = data.description !== undefined ? data.description : currentAmol.description;
+        const targetCount = data.targetCount !== undefined ? data.targetCount : currentAmol.targetCount;
+
+        // Upsert Dhikr record
+        await prisma.dhikr.upsert({
+          where: { amolId },
+          update: {
+            title,
+            description,
+            targetCount: targetCount || 100
+          },
+          create: {
+            amolId,
+            title,
+            description,
+            targetCount: targetCount || 100
+          }
+        });
+      }
 
       const updatePayload = {
         ...data,
@@ -641,7 +732,8 @@ class AmolService {
               name: true,
               description: true
             }
-          }
+          },
+          dhikr: true
         }
       });
 
@@ -1088,121 +1180,121 @@ class AmolService {
 
       // Check if Amol has Quran Selections
       const hasQuranSelection = userAmol.amol.quranSelections && userAmol.amol.quranSelections.length > 0;
-      
+
       let quranProgress = null;
-      
+
       // Force calculation if quranSelections exist OR if user explicitly wants to see quran progress
       // But logic says "if have quranSelections". 
       // Maybe the issue is `userAmol.amol.quranSelections` is not loaded or empty?
       // It is included in `include: { amol: { include: { quranSelections: true } } }` above.
-      
+
       if (hasQuranSelection) {
-         const selection = userAmol.amol.quranSelections[0];
-         
-         // Determine the scope based on selection type
-         let scopeAyahs = [];
-         if (selection.selectionType === 'JUZ') {
-           scopeAyahs = await prisma.quranAyah.findMany({
-             where: { juz: selection.juzNumber },
-             select: { surahNumber: true, numberInSurah: true, juz: true }
-           });
-         } else if (selection.selectionType === 'SURAH') {
-           scopeAyahs = await prisma.quranAyah.findMany({
-             where: { surahNumber: selection.surahNumber },
-             select: { surahNumber: true, numberInSurah: true, juz: true }
-           });
-         } else if (selection.selectionType === 'RANGE') {
-           scopeAyahs = await prisma.quranAyah.findMany({
-             where: { 
-               surahNumber: selection.surahNumber,
-               numberInSurah: {
-                 gte: selection.startAyahNumber,
-                 lte: selection.endAyahNumber
-               }
-             },
-             select: { surahNumber: true, numberInSurah: true, juz: true }
-           });
-         } else if (selection.selectionType === 'LIST') {
-            // Handle LIST type if needed, for now simpler logic
-         }
+        const selection = userAmol.amol.quranSelections[0];
 
-         // Even if scopeAyahs is empty (shouldn't be), we might want to return structure?
-         // But usually if selection exists, scopeAyahs should be populated.
-         
-         if (scopeAyahs.length >= 0) {
-             // --- Hybrid Stats Calculation ---
-             // Root fields: Scoped to Amol (specific goal)
-             // Juz list: Global Quran stats (context)
-             
-             // 1. Global Stats Preparation
-             // Get total ayahs count per Juz (Global)
-             const globalAyahsPerJuz = await prisma.quranAyah.groupBy({
-               by: ['juz'],
-               _count: { id: true }
-             });
-             const globalTotalMap = {};
-             globalAyahsPerJuz.forEach(g => globalTotalMap[g.juz] = g._count.id);
+        // Determine the scope based on selection type
+        let scopeAyahs = [];
+        if (selection.selectionType === 'JUZ') {
+          scopeAyahs = await prisma.quranAyah.findMany({
+            where: { juz: selection.juzNumber },
+            select: { surahNumber: true, numberInSurah: true, juz: true }
+          });
+        } else if (selection.selectionType === 'SURAH') {
+          scopeAyahs = await prisma.quranAyah.findMany({
+            where: { surahNumber: selection.surahNumber },
+            select: { surahNumber: true, numberInSurah: true, juz: true }
+          });
+        } else if (selection.selectionType === 'RANGE') {
+          scopeAyahs = await prisma.quranAyah.findMany({
+            where: {
+              surahNumber: selection.surahNumber,
+              numberInSurah: {
+                gte: selection.startAyahNumber,
+                lte: selection.endAyahNumber
+              }
+            },
+            select: { surahNumber: true, numberInSurah: true, juz: true }
+          });
+        } else if (selection.selectionType === 'LIST') {
+          // Handle LIST type if needed, for now simpler logic
+        }
 
-             // Get ALL completed ayahs for this user (Global)
-             const allUserProgress = await prisma.userQuranProgress.findMany({
-               where: { userId, isCompleted: true },
-               select: { surahNumber: true, ayahNumber: true }
-             });
+        // Even if scopeAyahs is empty (shouldn't be), we might want to return structure?
+        // But usually if selection exists, scopeAyahs should be populated.
 
-             // Map Ayahs to Juz (Global)
-             const allAyahs = await prisma.quranAyah.findMany({
-               select: { surahNumber: true, numberInSurah: true, juz: true }
-             });
-             const ayahToJuzMap = new Map();
-             allAyahs.forEach(a => ayahToJuzMap.set(`${a.surahNumber}:${a.numberInSurah}`, a.juz));
+        if (scopeAyahs.length >= 0) {
+          // --- Hybrid Stats Calculation ---
+          // Root fields: Scoped to Amol (specific goal)
+          // Juz list: Global Quran stats (context)
 
-             // Calculate Global Completion per Juz
-             const globalCompletedMap = {};
-             allUserProgress.forEach(p => {
-               const juz = ayahToJuzMap.get(`${p.surahNumber}:${p.ayahNumber}`);
-               if (juz) {
-                 if (!globalCompletedMap[juz]) globalCompletedMap[juz] = 0;
-                 globalCompletedMap[juz]++;
-               }
-             });
+          // 1. Global Stats Preparation
+          // Get total ayahs count per Juz (Global)
+          const globalAyahsPerJuz = await prisma.quranAyah.groupBy({
+            by: ['juz'],
+            _count: { id: true }
+          });
+          const globalTotalMap = {};
+          globalAyahsPerJuz.forEach(g => globalTotalMap[g.juz] = g._count.id);
 
-             // 2. Generate Full Juz List (Global Stats)
-             const allJuzs = await prisma.quranJuz.findMany({
-               orderBy: { number: 'asc' },
-               select: { number: true, name: true }
-             });
-             const juzMetaMap = new Map(allJuzs.map(j => [j.number, j]));
+          // Get ALL completed ayahs for this user (Global)
+          const allUserProgress = await prisma.userQuranProgress.findMany({
+            where: { userId, isCompleted: true },
+            select: { surahNumber: true, ayahNumber: true }
+          });
 
-             const juzsList = [];
-             for (let i = 1; i <= 30; i++) {
-               const meta = juzMetaMap.get(i);
-               const total = globalTotalMap[i] || 0;
-               const completed = globalCompletedMap[i] || 0;
-               
-               juzsList.push({
-                 juzNumber: i,
-                 name: meta?.name || `Juz ${i}`,
-                 totalAyahs: total,
-                 completedAyahs: completed,
-                 percentage: total > 0 ? Math.round((completed / total) * 100) : 0,
-                 isCompleted: total > 0 && completed >= total
-               });
-             }
+          // Map Ayahs to Juz (Global)
+          const allAyahs = await prisma.quranAyah.findMany({
+            select: { surahNumber: true, numberInSurah: true, juz: true }
+          });
+          const ayahToJuzMap = new Map();
+          allAyahs.forEach(a => ayahToJuzMap.set(`${a.surahNumber}:${a.numberInSurah}`, a.juz));
 
-             // --- Global Stats (Root Fields) ---
-             // User wants the main quranProgress to reflect global Quran status, not just the scope.
-             // Summing up global totals.
-             const globalTotalAyahs = Object.values(globalTotalMap).reduce((a, b) => a + b, 0);
-             const globalCompletedAyahs = allUserProgress.length;
- 
-             quranProgress = {
-               totalAyahs: globalTotalAyahs,
-               completedAyahs: globalCompletedAyahs,
-               percentage: globalTotalAyahs > 0 ? Math.round((globalCompletedAyahs / globalTotalAyahs) * 100) : 0,
-               isCompleted: globalTotalAyahs > 0 && globalCompletedAyahs >= globalTotalAyahs,
-               juzs: juzsList
-             };
+          // Calculate Global Completion per Juz
+          const globalCompletedMap = {};
+          allUserProgress.forEach(p => {
+            const juz = ayahToJuzMap.get(`${p.surahNumber}:${p.ayahNumber}`);
+            if (juz) {
+              if (!globalCompletedMap[juz]) globalCompletedMap[juz] = 0;
+              globalCompletedMap[juz]++;
+            }
+          });
+
+          // 2. Generate Full Juz List (Global Stats)
+          const allJuzs = await prisma.quranJuz.findMany({
+            orderBy: { number: 'asc' },
+            select: { number: true, name: true }
+          });
+          const juzMetaMap = new Map(allJuzs.map(j => [j.number, j]));
+
+          const juzsList = [];
+          for (let i = 1; i <= 30; i++) {
+            const meta = juzMetaMap.get(i);
+            const total = globalTotalMap[i] || 0;
+            const completed = globalCompletedMap[i] || 0;
+
+            juzsList.push({
+              juzNumber: i,
+              name: meta?.name || `Juz ${i}`,
+              totalAyahs: total,
+              completedAyahs: completed,
+              percentage: total > 0 ? Math.round((completed / total) * 100) : 0,
+              isCompleted: total > 0 && completed >= total
+            });
           }
+
+          // --- Global Stats (Root Fields) ---
+          // User wants the main quranProgress to reflect global Quran status, not just the scope.
+          // Summing up global totals.
+          const globalTotalAyahs = Object.values(globalTotalMap).reduce((a, b) => a + b, 0);
+          const globalCompletedAyahs = allUserProgress.length;
+
+          quranProgress = {
+            totalAyahs: globalTotalAyahs,
+            completedAyahs: globalCompletedAyahs,
+            percentage: globalTotalAyahs > 0 ? Math.round((globalCompletedAyahs / globalTotalAyahs) * 100) : 0,
+            isCompleted: globalTotalAyahs > 0 && globalCompletedAyahs >= globalTotalAyahs,
+            juzs: juzsList
+          };
+        }
       }
 
       return {
@@ -1833,24 +1925,52 @@ class AmolService {
         }
       },
       include: {
-        amol: true,
+        amol: {
+          select: {
+            id: true,
+            title: true,
+            imageUrl: true
+          }
+        },
         creator: {
           select: {
             id: true,
-            // username: true, // Username field does not exist in User model
             firstName: true,
             lastName: true
           }
+        },
+        members: {
+          select: {
+            user: {
+              select: {
+                id: true,
+                firstName: true,
+                lastName: true,
+                profilePicture: true
+              }
+            },
+            joinedAt: true,
+            contribution: true
+          },
+          take: 5 // Limit members preview
         },
         _count: {
           select: {
             members: true
           }
         }
+      },
+      orderBy: {
+        createdAt: 'desc'
       }
     });
 
-    return groups;
+    return {
+      groups,
+      pagination: {
+        total: groups.count,
+      }
+    };
   }
 
   /**
@@ -1972,7 +2092,8 @@ class AmolService {
                   profilePicture: true
                 }
               },
-              joinedAt: true
+              joinedAt: true,
+              contribution: true
             },
             take: 5
           },
@@ -2000,6 +2121,59 @@ class AmolService {
         pages: Math.ceil(total / limit)
       }
     };
+  }
+
+  /**
+   * Get Group Details
+   */
+  async getGroupDetails(groupId) {
+    const group = await prisma.amolGroup.findUnique({
+      where: { id: groupId },
+      include: {
+        amol: {
+          select: {
+            id: true,
+            title: true,
+            imageUrl: true
+          }
+        },
+        creator: {
+          select: {
+            id: true,
+            firstName: true,
+            lastName: true
+          }
+        },
+        members: {
+          select: {
+            user: {
+              select: {
+                id: true,
+                firstName: true,
+                lastName: true,
+                profilePicture: true
+              }
+            },
+            joinedAt: true,
+            contribution: true
+          },
+          orderBy: {
+            joinedAt: 'asc'
+          }
+        },
+        _count: {
+          select: {
+            members: true
+          }
+        }
+      }
+    });
+
+    if (!group) {
+      throw new ApiError(404, 'Group not found');
+    }
+
+    return group;
   }
 
   /**
@@ -2206,6 +2380,75 @@ class AmolService {
     } catch (error) {
       if (error instanceof ApiError) throw error;
       throw new ApiError(500, 'Failed to increment progress', ErrorCodes.DATABASE_ERROR);
+    }
+  }
+
+  //incrementDhikrProgress
+  async incrementDhikrProgress(userId, userAmolId, incrementData) {
+    try {
+      const userAmol = await prisma.userAmol.findFirst({
+        where: {
+          id: userAmolId,
+          userId
+        },
+        include: {
+          amol: true
+        }
+      });
+
+      if (!userAmol) {
+        throw new ApiError(404, 'User Amol not found', ErrorCodes.NOT_FOUND);
+      }
+
+      if (userAmol.isCompleted) {
+        throw new ApiError(400, 'Amol already completed', ErrorCodes.VALIDATION_ERROR);
+      }
+
+      const incrementAmount = incrementData.incrementValue || 1;
+      if (incrementAmount <= 0) {
+        throw new ApiError(400, 'Increment amount must be positive', ErrorCodes.VALIDATION_ERROR);
+      }
+
+      // Calculate new progress based on target count
+      // For Dhikr, we use the Dhikr model's target count if available, otherwise fallback to Amol's targetCount
+      const targetCount = userAmol.amol.dhikr ? userAmol.amol.dhikr.targetCount : userAmol.amol.targetCount;
+
+      const newCurrentProgress = userAmol.currentProgress + incrementAmount;
+      const progressPercentage = Math.min(100, (newCurrentProgress / targetCount) * 100);
+      const isCompleted = newCurrentProgress >= targetCount;
+
+      // Update userAmol
+      const updatedUserAmol = await prisma.userAmol.update({
+        where: { id: userAmolId },
+        data: {
+          currentProgress: newCurrentProgress,
+          // progress: progressPercentage, // 'progress' field does not exist in UserAmol schema
+          isCompleted,
+          completedAt: isCompleted ? new Date() : null,
+          lastCompletedDate: isCompleted ? new Date() : userAmol.lastCompletedDate,
+          updatedAt: new Date(),
+          ...(isCompleted && {
+            pointsEarned: userAmol.amol.rewardPoints
+          })
+        }
+      });
+
+      // If completed, update user points
+      if (isCompleted) {
+        await prisma.user.update({
+          where: { id: userId },
+          data: {
+            totalPoints: {
+              increment: userAmol.amol.rewardPoints || 0
+            }
+          }
+        });
+      }
+
+      return updatedUserAmol;
+    } catch (error) {
+      if (error instanceof ApiError) throw error;
+      throw new ApiError(500, 'Failed to increment dhikr progress', ErrorCodes.DATABASE_ERROR);
     }
   }
 

@@ -342,8 +342,8 @@ const validateAmol = [
 
   body('amolType')
     .optional()
-    .isIn(['one_time', 'daily', 'weekly', 'custom', 'read'])
-    .withMessage('Amol type must be one of: one_time, daily, weekly, custom, read'),  
+    .isIn(['quran', 'dhikr', 'prayer','duas'])
+    .withMessage('Amol type must be one of: quran, dhikr, prayer, duas'),  
 
   body('targetUnit')
     .optional()

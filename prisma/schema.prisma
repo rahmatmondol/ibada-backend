@@ -585,8 +585,25 @@ model Amol {
   wishlistItems    UserAmolWishlist[]
   quranSelections  AmolQuranSelection[]
   juzSelections    AmolJuzSelection[]
+  dhikr            Dhikr?
 
   @@map("amols")
+}
+
+// Dhikr model
+model Dhikr {
+  id            String    @id @default(cuid())
+  amolId        String    @unique @map("amol_id")
+  title         String
+  description   String?
+  targetCount   Int       @default(100) @map("target_count")
+  isActive      Boolean   @default(true) @map("is_active")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  amol          Amol      @relation(fields: [amolId], references: [id], onDelete: Cascade)
+
+  @@map("dhikrs")
 }
 
 // User Amol Participation model
