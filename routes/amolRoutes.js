@@ -190,7 +190,7 @@ router.put('/user/wishlist/:wishlistItemId',
   asyncHandler(amolController.updateWishlistItem)
 );
 
-router.delete('/user/wishlist/:wishlistItemId',
+router.delete('/user/wishlist/:amolId',
   authenticateToken,
   requireVerification,
   amolRateLimit,
@@ -256,6 +256,20 @@ router.post('/groups/:groupId/join',
   requireVerification,
   amolRateLimit,
   asyncHandler(amolController.joinAmolGroup)
+);
+
+router.put('/groups/:groupId',
+  authenticateToken,
+  requireVerification,
+  amolRateLimit,
+  asyncHandler(amolController.updateAmolGroup)
+);
+
+router.delete('/groups/:groupId',
+  authenticateToken,
+  requireVerification,
+  amolRateLimit,
+  asyncHandler(amolController.deleteAmolGroup)
 );
 
 router.get('/categories',

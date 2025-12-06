@@ -1729,10 +1729,10 @@ class AmolService {
   /**
    * Remove from wishlist
    */
-  async removeFromWishlist(userId, wishlistItemId) {
+  async removeFromWishlist(userId, amolId) {
     const wishlistItem = await prisma.userAmolWishlist.findFirst({
       where: {
-        id: wishlistItemId,
+        amolId: amolId,
         userId: userId
       }
     });
@@ -1742,7 +1742,7 @@ class AmolService {
     }
 
     await prisma.userAmolWishlist.delete({
-      where: { id: wishlistItemId }
+      where: { id: wishlistItem.id }
     });
 
     return { success: true };
@@ -2250,6 +2250,60 @@ class AmolService {
     });
 
     return member;
+  }
+
+  /**
+   * Update Amol Group
+   */
+  async updateAmolGroup(userId, groupId, updateData) {
+    // Find group and check ownership
+    const group = await prisma.amolGroup.findUnique({
+      where: { id: groupId }
+    });
+
+    if (!group) {
+      throw new ApiError(404, 'Group not found');
+    }
+
+    if (group.createdBy !== userId) {
+      throw new ApiError(403, 'You are not authorized to update this group');
+    }
+
+    const updatedGroup = await prisma.amolGroup.update({
+      where: { id: groupId },
+      data: {
+        name: updateData.name,
+        description: updateData.description,
+        maxMembers: updateData.maxMembers,
+        isPrivate: updateData.isPrivate
+      }
+    });
+
+    return updatedGroup;
+  }
+
+  /**
+   * Delete Amol Group
+   */
+  async deleteAmolGroup(userId, groupId) {
+    // Find group and check ownership
+    const group = await prisma.amolGroup.findUnique({
+      where: { id: groupId }
+    });
+
+    if (!group) {
+      throw new ApiError(404, 'Group not found');
+    }
+
+    if (group.createdBy !== userId) {
+      throw new ApiError(403, 'You are not authorized to delete this group');
+    }
+
+    await prisma.amolGroup.delete({
+      where: { id: groupId }
+    });
+
+    return true;
   }
 
   /**

@@ -655,10 +655,10 @@ class AmolController {
    */
   async removeFromWishlist(req, res, next) {
     try {
-      const { wishlistItemId } = req.params;
+      const { amolId } = req.params;
       const userId = req.user.id;
 
-      await amolService.removeFromWishlist(userId, wishlistItemId);
+      await amolService.removeFromWishlist(userId, amolId);
 
       res.json({
         success: true,
@@ -831,6 +831,46 @@ class AmolController {
         success: true,
         message: 'Joined group successfully',
         data: membership
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * Update Amol Group
+   */
+  async updateAmolGroup(req, res, next) {
+    try {
+      const { groupId } = req.params;
+      const userId = req.user.id;
+      const updateData = req.body;
+
+      const group = await amolService.updateAmolGroup(userId, groupId, updateData);
+
+      res.json({
+        success: true,
+        message: 'Group updated successfully',
+        data: group
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * Delete Amol Group
+   */
+  async deleteAmolGroup(req, res, next) {
+    try {
+      const { groupId } = req.params;
+      const userId = req.user.id;
+
+      await amolService.deleteAmolGroup(userId, groupId);
+
+      res.json({
+        success: true,
+        message: 'Group deleted successfully'
       });
     } catch (error) {
       next(error);
