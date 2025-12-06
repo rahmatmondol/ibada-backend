@@ -712,6 +712,10 @@ class AmolService {
         });
       }
 
+      // If user explicitly provides canGroup in update, it will be in 'data'.
+      // If not provided, we might want to default it based on type?
+      // For now, just let it be passed through via `...data` in `updatePayload`.
+      
       const updatePayload = {
         ...data,
         ...(type && { amolType: type }),

@@ -69,6 +69,8 @@ model User {
   receivedInvitations GroupInvitation[] @relation("ReceivedInvitations")
   wishlistItems   UserAmolWishlist[]  @relation("UserWishlist")
   quranProgress   UserQuranProgress[]
+  createdQuranGroups QuranGroup[]     @relation("QuranGroupCreator")
+  quranGroupMemberships QuranGroupMember[] @relation("QuranGroupMembership")
 
   @@map("users")
 }
@@ -574,6 +576,7 @@ model Amol {
   amolType       String    @default("one_time") @map("amol_type") // 'one_time', 'daily', 'weekly', 'custom'
   completionType String    @default("incremental") @map("completion_type") // 'incremental', 'daily_reset', 'time_restricted'
   isActive       Boolean   @default(true) @map("is_active")
+  canGroup       Boolean   @default(false) @map("can_group")
   createdBy      String    @map("created_by")
   createdAt      DateTime  @default(now()) @map("created_at")
   updatedAt      DateTime  @updatedAt @map("updated_at")
@@ -743,6 +746,57 @@ model GroupInvitation {
 
   @@unique([groupId, inviteeId])
   @@map("group_invitations")
+}
+
+// Quran Groups model (Independent of Amol)
+model QuranGroup {
+  id            String    @id @default(cuid())
+  name          String
+  description   String?
+  createdBy     String    @map("created_by")
+  maxMembers    Int       @default(30) @map("max_members")
+  currentMembers Int      @default(0) @map("current_members")
+  
+  // Status flags
+  isActive      Boolean   @default(true) @map("is_active")
+  isPrivate     Boolean   @default(false) @map("is_private") // Becomes private when full or manually set
+  isCompleted   Boolean   @default(false) @map("is_completed")
+  completedAt   DateTime? @map("completed_at")
+  
+  // Timestamps
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  // Relations
+  creator       User               @relation("QuranGroupCreator", fields: [createdBy], references: [id])
+  members       QuranGroupMember[]
+  
+  @@map("quran_groups")
+}
+
+// Quran Group Members model
+model QuranGroupMember {
+  id            String    @id @default(cuid())
+  groupId       String    @map("group_id")
+  userId        String    @map("user_id")
+  
+  // Assignments
+  assignedJuz   Int?      @map("assigned_juz") // 1-30
+  
+  // Progress
+  isCompleted   Boolean   @default(false) @map("is_completed")
+  completedAt   DateTime? @map("completed_at")
+  
+  // Metadata
+  joinedAt      DateTime  @default(now()) @map("joined_at")
+  
+  // Relations
+  group         QuranGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  user          User       @relation("QuranGroupMembership", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([groupId, userId])
+  // Ensure one user can only be assigned one Juz in a specific group (handled by logic, but unique constraint on assignment might be tricky if reassignment happens, so keep it flexible)
+  @@map("quran_group_members")
 }
 
 // User Amol Wishlist model

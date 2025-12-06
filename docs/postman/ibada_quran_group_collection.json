@@ -1,0 +1,187 @@
+{
+	"info": {
+		"_postman_id": "d2f3e4a5-6b7c-8d9e-0f1a-2b3c4d5e6f7a",
+		"name": "Ibadah Quran Group API",
+		"description": "Collection for Ibadah Backend Quran Group Features",
+		"schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+	},
+	"item": [
+		{
+			"name": "Create Group",
+			"request": {
+				"method": "POST",
+				"header": [
+					{
+						"key": "Authorization",
+						"value": "Bearer {{token}}",
+						"type": "text"
+					},
+					{
+						"key": "Content-Type",
+						"value": "application/json",
+						"type": "text"
+					}
+				],
+				"body": {
+					"mode": "raw",
+					"raw": "{\n    \"name\": \"Ramadan Khatam 2025\",\n    \"description\": \"Let's complete the Quran together\",\n    \"maxMembers\": 30\n}"
+				},
+				"url": {
+					"raw": "{{base_url}}/api/v1/quran-groups",
+					"host": [
+						"{{base_url}}"
+					],
+					"path": [
+						"api",
+						"v1",
+						"quran-groups"
+					]
+				}
+			},
+			"response": []
+		},
+		{
+			"name": "Join Group",
+			"request": {
+				"method": "POST",
+				"header": [
+					{
+						"key": "Authorization",
+						"value": "Bearer {{token}}",
+						"type": "text"
+					}
+				],
+				"url": {
+					"raw": "{{base_url}}/api/v1/quran-groups/:groupId/join",
+					"host": [
+						"{{base_url}}"
+					],
+					"path": [
+						"api",
+						"v1",
+						"quran-groups",
+						":groupId",
+						"join"
+					],
+					"variable": [
+						{
+							"key": "groupId",
+							"value": "group_id_here"
+						}
+					]
+				}
+			},
+			"response": []
+		},
+		{
+			"name": "Get Group Details",
+			"request": {
+				"method": "GET",
+				"header": [
+					{
+						"key": "Authorization",
+						"value": "Bearer {{token}}",
+						"type": "text"
+					}
+				],
+				"url": {
+					"raw": "{{base_url}}/api/v1/quran-groups/:groupId",
+					"host": [
+						"{{base_url}}"
+					],
+					"path": [
+						"api",
+						"v1",
+						"quran-groups",
+						":groupId"
+					],
+					"variable": [
+						{
+							"key": "groupId",
+							"value": "group_id_here"
+						}
+					]
+				}
+			},
+			"response": []
+		},
+		{
+			"name": "Mark Juz as Completed",
+			"request": {
+				"method": "POST",
+				"header": [
+					{
+						"key": "Authorization",
+						"value": "Bearer {{token}}",
+						"type": "text"
+					}
+				],
+				"url": {
+					"raw": "{{base_url}}/api/v1/quran-groups/:groupId/complete",
+					"host": [
+						"{{base_url}}"
+					],
+					"path": [
+						"api",
+						"v1",
+						"quran-groups",
+						":groupId",
+						"complete"
+					],
+					"variable": [
+						{
+							"key": "groupId",
+							"value": "group_id_here"
+						}
+					]
+				}
+			},
+			"response": []
+		},
+		{
+			"name": "Leave Group",
+			"request": {
+				"method": "POST",
+				"header": [
+					{
+						"key": "Authorization",
+						"value": "Bearer {{token}}",
+						"type": "text"
+					}
+				],
+				"url": {
+					"raw": "{{base_url}}/api/v1/quran-groups/:groupId/leave",
+					"host": [
+						"{{base_url}}"
+					],
+					"path": [
+						"api",
+						"v1",
+						"quran-groups",
+						":groupId",
+						"leave"
+					],
+					"variable": [
+						{
+							"key": "groupId",
+							"value": "group_id_here"
+						}
+					]
+				}
+			},
+			"response": []
+		}
+	],
+	"variable": [
+		{
+			"key": "base_url",
+			"value": "http://localhost:3000",
+			"type": "string"
+		},
+		{
+			"key": "token",
+			"value": "YOUR_JWT_TOKEN",
+			"type": "string"
+		}
+	]
+}

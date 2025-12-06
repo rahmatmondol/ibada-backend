@@ -41,7 +41,7 @@ class CommunityService {
             likes: currentUserId ? {
               where: { userId: currentUserId },
               select: { id: true }
-            } : false,
+            } : undefined,
             _count: {
               select: {
                 likes: true,
@@ -133,6 +133,10 @@ class CommunityService {
    */
   async getPostById(postId, userId) {
     try {
+      if (!postId) {
+        throw new ApiError(400, 'Post ID is required');
+      }
+
       const post = await prisma.communityPost.findUnique({
         where: { id: postId },
         include: {
@@ -141,13 +145,16 @@ class CommunityService {
               id: true,
               firstName: true,
               lastName: true,
-              accountType: true
+              accountType: true,
+              profilePicture: true
             }
           },
-          likes: userId ? {
-            where: { userId },
-            select: { id: true }
-          } : false,
+          ...(userId ? {
+            likes: {
+              where: { userId },
+              select: { id: true }
+            }
+          } : {}),
           _count: {
             select: {
               likes: true,
@@ -350,6 +357,49 @@ class CommunityService {
   }
 
   /**
+   * Get post likes
+   */
+  async getPostLikes(postId, { page, limit }) {
+    try {
+      const likes = await prisma.postLike.findMany({
+        where: { postId },
+        include: {
+          user: {
+            select: {
+              id: true,
+              firstName: true,
+              lastName: true,
+              profilePicture: true
+            }
+          }
+        },
+        skip: (page - 1) * limit,
+        take: limit,
+        orderBy: { createdAt: 'desc' }
+      });
+
+      const total = await prisma.postLike.count({ where: { postId } });
+
+      return {
+        likes: likes.map(like => ({
+          userId: like.userId,
+          user: like.user,
+          likedAt: like.createdAt
+        })),
+        pagination: {
+          page,
+          limit,
+          total,
+          totalPages: Math.ceil(total / limit)
+        }
+      };
+    } catch (error) {
+      console.error('[ERROR] Get post likes failed:', error);
+      throw error;
+    }
+  }
+
+  /**
    * Get post comments
    */
   async getPostComments(postId, { page, limit, userId }) {
@@ -374,7 +424,8 @@ class CommunityService {
                 id: true,
                 firstName: true,
                 lastName: true,
-                accountType: true
+                accountType: true,
+                profilePicture: true
               }
             },
             replies: {
@@ -463,6 +514,10 @@ class CommunityService {
    */
   async addComment(userId, postId, { content, parentCommentId }) {
     try {
+      if (!postId) {
+        throw new ApiError(400, 'Post ID is required');
+      }
+
       const post = await prisma.communityPost.findUnique({
         where: { id: postId }
       });
@@ -521,6 +576,31 @@ class CommunityService {
       };
     } catch (error) {
       console.error('[ERROR] Add comment failed:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Reply to a comment
+   */
+  async replyToComment(userId, parentCommentId, content) {
+    try {
+      // Find the parent comment to get the postId
+      const parentComment = await prisma.postComment.findUnique({
+        where: { id: parentCommentId }
+      });
+
+      if (!parentComment) {
+        throw new ApiError(404, 'Parent comment not found', ErrorCodes.COMMENT_NOT_FOUND);
+      }
+
+      // Use addComment to handle the reply logic (it handles parentCommentId)
+      return this.addComment(userId, parentComment.postId, {
+        content,
+        parentCommentId
+      });
+    } catch (error) {
+      console.error('[ERROR] Reply to comment failed:', error);
       throw error;
     }
   }
@@ -697,12 +777,13 @@ class CommunityService {
    */
   async getUserPosts(userId, { page, limit, currentUserId }) {
     try {
-      const where = {
-        userId
-      };
       
-      // If not viewing own posts, only show public posts
-      if (currentUserId !== userId) {
+      const where = {
+        userId: userId
+      };
+      // If looking at another user's profile, only show public posts
+      // BUT if currentUserId is the same as userId, show all posts (private included)
+      if (currentUserId && currentUserId !== userId) {
         where.isPublic = true;
       }
       
@@ -715,13 +796,15 @@ class CommunityService {
                 id: true,
                 firstName: true,
                 lastName: true,
-                accountType: true
+                profilePicture: true
               }
             },
-            likes: currentUserId ? {
-              where: { userId: currentUserId },
-              select: { id: true }
-            } : false,
+            ...(currentUserId ? {
+              likes: {
+                where: { userId: currentUserId },
+                select: { id: true }
+              }
+            } : {}),
             _count: {
               select: {
                 likes: true,
@@ -875,7 +958,7 @@ class CommunityService {
               id: true,
               firstName: true,
               lastName: true,
-              accountType: true
+              profilePicture: true
             }
           },
           likes: userId ? {
@@ -912,6 +995,92 @@ class CommunityService {
     } catch (error) {
       console.error('[ERROR] Get trending posts failed:', error);
       throw error;
+    }
+  }
+  /**
+   * Get community feed
+   */
+  async getCommunityFeed(userId, { page, limit }) {
+    try {
+      // For now, we'll return a simple global feed of public posts
+      // In the future, this can be enhanced to show posts from followed users, groups, etc.
+      
+      const where = {
+        isPublic: true
+      };
+      
+      const [posts, totalCount] = await Promise.all([
+        prisma.communityPost.findMany({
+          where,
+          include: {
+            user: {
+              select: {
+                id: true,
+                firstName: true,
+                lastName: true,
+                profilePicture: true
+              }
+            },
+            ...(userId ? {
+              likes: {
+                where: { userId },
+                select: { id: true }
+              }
+            } : {}),
+            _count: {
+              select: {
+                likes: true,
+                comments: true
+              }
+            }
+          },
+          orderBy: {
+            createdAt: 'desc'
+          },
+          skip: (page - 1) * limit,
+          take: limit
+        }),
+        prisma.communityPost.count({ where })
+      ]);
+      
+      const formattedPosts = posts.map(post => ({
+        ...post,
+        isLiked: userId ? (post.likes && post.likes.length > 0) : false,
+        likesCount: post._count.likes,
+        commentsCount: post._count.comments,
+        mediaUrls: post.mediaUrls ? JSON.parse(post.mediaUrls) : null,
+        tags: post.tags ? JSON.parse(post.tags) : null,
+        likes: undefined,
+        _count: undefined
+      }));
+      
+      return {
+        posts: formattedPosts,
+        pagination: {
+          page,
+          limit,
+          totalCount,
+          totalPages: Math.ceil(totalCount / limit)
+        }
+      };
+    } catch (error) {
+      console.error('[ERROR] Get community feed failed:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Get user activity
+   */
+  async getUserActivity(userId, { page, limit }) {
+    try {
+      // Fetch posts, comments, likes for the user
+      // This is a placeholder for a more complex activity stream
+      // For now, let's return their recent posts
+      return this.getUserPosts(userId, { page, limit, currentUserId: userId });
+    } catch (error) {
+       console.error('[ERROR] Get user activity failed:', error);
+       throw error;
     }
   }
 }

@@ -1,5 +1,6 @@
 const communityService = require('../services/communityService');
 const { ApiError } = require('../utils/apiError');
+const { generateImageUrl } = require('../middleware/upload');
 
 /**
  * Community Controller
@@ -38,10 +39,37 @@ class CommunityController {
   async createPost(req, res, next) {
     try {
       const userId = req.user.id;
-      const { title, content, postType = 'TEXT', mediaUrls, tags, isPublic = true } = req.body;
+      let { title, content, postType = 'TEXT', mediaUrls, tags, isPublic = true } = req.body;
       
       if (!content) {
         throw new ApiError(400, 'Post content is required');
+      }
+
+      // Parse isPublic if it comes as a string (e.g. from FormData)
+      if (typeof isPublic === 'string') {
+        isPublic = isPublic === 'true';
+      }
+
+      // Handle image upload if provided
+      if (req.file) {
+        const imageUrl = generateImageUrl(req.file.filename, 'community-images');
+        // If mediaUrls is not provided, initialize it as an array
+        // If it is a string (from form-data), parse it or wrap in array
+        let mediaArray = [];
+        if (mediaUrls) {
+          try {
+            mediaArray = typeof mediaUrls === 'string' ? JSON.parse(mediaUrls) : mediaUrls;
+            if (!Array.isArray(mediaArray)) mediaArray = [mediaArray];
+          } catch (e) {
+            mediaArray = [mediaUrls];
+          }
+        }
+        
+        mediaArray.push(imageUrl);
+        mediaUrls = mediaArray;
+        
+        // Auto-set post type to IMAGE if not specified
+        if (postType === 'TEXT') postType = 'IMAGE';
       }
       
       const post = await communityService.createPost(userId, {
@@ -128,10 +156,10 @@ class CommunityController {
    */
   async getPostLikes(req, res, next) {
     try {
-      const { id } = req.params;
+      const { postId } = req.params;
       const { page = 1, limit = 20 } = req.query;
       
-      const likes = await communityService.getPostLikes(id, {
+      const likes = await communityService.getPostLikes(postId, {
         page: parseInt(page),
         limit: parseInt(limit)
       });
@@ -200,7 +228,7 @@ class CommunityController {
   async addComment(req, res, next) {
     try {
       const userId = req.user.id;
-      const { id: postId } = req.params;
+      const { postId } = req.params;
       const { content, parentCommentId } = req.body;
       
       if (!content) {
@@ -246,6 +274,9 @@ class CommunityController {
       next(error);
     }
   }
+
+  // 
+
 
   /**
    * Get user activity
@@ -393,10 +424,9 @@ class CommunityController {
    */
   async getUserPosts(req, res, next) {
     try {
-      const { userId } = req.params;
+      const userId = req.user.id;
       const { page = 1, limit = 20 } = req.query;
       const currentUserId = req.user?.id;
-      
       const posts = await communityService.getUserPosts(userId, {
         page: parseInt(page),
         limit: parseInt(limit),

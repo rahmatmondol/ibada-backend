@@ -2,6 +2,7 @@ const express = require('express');
 const rateLimit = require('express-rate-limit');
 const { authenticateToken, requireVerification } = require('../middleware/auth');
 const { asyncHandler } = require('../middleware/errorHandler');
+const { uploadCommunityImage } = require('../middleware/upload');
 const communityController = require('../controllers/communityController');
 
 const router = express.Router();
@@ -54,26 +55,27 @@ router.post('/posts',
   authenticateToken,
   requireVerification,
   postingRateLimit,
+  uploadCommunityImage,
   asyncHandler(communityController.createPost)
 );
 
 /**
- * @route   GET /api/v1/community/posts/:id
+ * @route   GET /api/v1/community/posts/:postId
  * @desc    Get specific community post
  * @access  Private
  */
-router.get('/posts/:id', 
+router.get('/posts/:postId', 
   authenticateToken,
   communityRateLimit,
   asyncHandler(communityController.getPost)
 );
 
 /**
- * @route   PUT /api/v1/community/posts/:id
+ * @route   PUT /api/v1/community/posts/:postId
  * @desc    Update community post (author only)
  * @access  Private
  */
-router.put('/posts/:id', 
+router.put('/posts/:postId', 
   authenticateToken,
   requireVerification,
   communityRateLimit,
@@ -81,11 +83,11 @@ router.put('/posts/:id',
 );
 
 /**
- * @route   DELETE /api/v1/community/posts/:id
+ * @route   DELETE /api/v1/community/posts/:postId
  * @desc    Delete community post (author only)
  * @access  Private
  */
-router.delete('/posts/:id', 
+router.delete('/posts/:postId', 
   authenticateToken,
   requireVerification,
   communityRateLimit,
@@ -93,11 +95,11 @@ router.delete('/posts/:id',
 );
 
 /**
- * @route   POST /api/v1/community/posts/:id/like
+ * @route   POST /api/v1/community/posts/:postId/like
  * @desc    Like/unlike a community post
  * @access  Private
  */
-router.post('/posts/:id/like', 
+router.post('/posts/:postId/like', 
   authenticateToken,
   requireVerification,
   communityRateLimit,
@@ -105,11 +107,11 @@ router.post('/posts/:id/like',
 );
 
 /**
- * @route   GET /api/v1/community/posts/:id/likes
+ * @route   GET /api/v1/community/posts/:postId/likes
  * @desc    Get post likes
  * @access  Private
  */
-router.get('/posts/:id/likes', 
+router.get('/posts/:postId/likes', 
   authenticateToken,
   communityRateLimit,
   asyncHandler(communityController.getPostLikes)
@@ -120,22 +122,23 @@ router.get('/posts/:id/likes',
 // ===================
 
 /**
- * @route   GET /api/v1/community/posts/:id/comments
+ * @route   GET /api/v1/community/posts/:postId/comments
  * @desc    Get post comments with pagination
  * @access  Private
  */
-router.get('/posts/:id/comments', 
+router.get('/posts/:postId/comments', 
   authenticateToken,
   communityRateLimit,
   asyncHandler(communityController.getPostComments)
 );
 
 /**
- * @route   POST /api/v1/community/posts/:id/comments
+ * @route   POST /api/v1/community/posts/:postId/comments
  * @desc    Add comment to post
  * @access  Private (Verified users only)
+ * @access  Private (Verified users only)
  */
-router.post('/posts/:id/comments', 
+router.post('/posts/:postId/comments', 
   authenticateToken,
   requireVerification,
   postingRateLimit,

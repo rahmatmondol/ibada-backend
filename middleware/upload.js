@@ -7,6 +7,7 @@ const { ApiError } = require('../utils/apiError');
 const uploadsDir = path.join(__dirname, '../uploads');
 const profilePicturesDir = path.join(uploadsDir, 'profile-images');
 const amolImagesDir = path.join(uploadsDir, 'amol-images');
+const communityImagesDir = path.join(uploadsDir, 'community-images');
 const ayahAudioDir = path.join(uploadsDir, 'ayah-audio');
 
 if (!fs.existsSync(uploadsDir)) {
@@ -21,6 +22,10 @@ if (!fs.existsSync(amolImagesDir)) {
   fs.mkdirSync(amolImagesDir, { recursive: true });
 }
 
+if (!fs.existsSync(communityImagesDir)) {
+  fs.mkdirSync(communityImagesDir, { recursive: true });
+}
+
 if (!fs.existsSync(ayahAudioDir)) {
   fs.mkdirSync(ayahAudioDir, { recursive: true });
 }
@@ -33,6 +38,8 @@ const storage = multer.diskStorage({
       cb(null, profilePicturesDir);
     } else if (file.fieldname === 'image') {
       cb(null, amolImagesDir);
+    } else if (file.fieldname === 'communityImage') {
+      cb(null, communityImagesDir);
     } else {
       cb(null, uploadsDir);
     }
@@ -48,6 +55,8 @@ const storage = multer.diskStorage({
       filename = `${userId}_${timestamp}${extension}`;
     } else if (file.fieldname === 'image') {
       filename = `amol_${timestamp}${extension}`;
+    } else if (file.fieldname === 'communityImage') {
+      filename = `post_${userId}_${timestamp}${extension}`;
     } else {
       filename = `${userId}_${timestamp}${extension}`;
     }
@@ -94,6 +103,10 @@ const uploadProfilePicture = upload.single('profilePicture');
 
 // Middleware for single Amol image upload
 const uploadAmolImage = upload.single('image');
+
+// Middleware for community post image upload
+const uploadCommunityImage = upload.single('communityImage');
+
 const uploadAyahAudio = multer({
   storage: multer.diskStorage({
     destination: (req, file, cb) => cb(null, ayahAudioDir),
@@ -163,7 +176,13 @@ const cleanupOldProfilePicture = async (userId, newFilename) => {
 // Generate image URL helper
 const generateImageUrl = (filename, type) => {
   const baseUrl = process.env.HOST_URL || 'http://localhost:3000';
-  return `${baseUrl}/uploads/${type}-images/${filename}`;
+  // Handle different types or default
+  if (type === 'profile') return `${baseUrl}/uploads/profile-images/${filename}`;
+  if (type === 'amol') return `${baseUrl}/uploads/amol-images/${filename}`;
+  if (type === 'community-images') return `${baseUrl}/uploads/community-images/${filename}`;
+  
+  // Default fallback if type isn't standard
+  return `${baseUrl}/uploads/${filename}`;
 };
 
 // Generate profile picture URL (backward compatibility)
@@ -180,6 +199,7 @@ module.exports = {
   upload,
   uploadProfilePicture,
   uploadAmolImage,
+  uploadCommunityImage,
   uploadAyahAudio,
   uploadSingle,
   handleUploadError,

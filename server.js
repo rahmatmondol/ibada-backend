@@ -25,6 +25,7 @@ const subscriptionRoutes = require('./routes/subscriptionRoutes');
 const aiChatRoutes = require('./routes/aiChatRoutes');
 const amolRoutes = require('./routes/amolRoutes');
 const amolAdminRoutes = require('./routes/amolAdminRoutes');
+const quranGroupRoutes = require('./routes/quranGroupRoutes');
 
 // Import Socket.IO handlers
 const AIChatSocket = require('./sockets/aiChatSocket');
@@ -127,6 +128,7 @@ app.use(`/api/${apiVersion}/subscriptions`, subscriptionRoutes);
 app.use(`/api/${apiVersion}/ai-chat`, aiChatRoutes);
 app.use(`/api/${apiVersion}/amols`, amolRoutes);
 app.use(`/api/${apiVersion}/admin`, amolAdminRoutes);
+app.use(`/api/${apiVersion}/quran-groups`, quranGroupRoutes);
 
 
 // Welcome route
