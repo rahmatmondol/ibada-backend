@@ -105,7 +105,15 @@ class UserService {
       const filteredData = {};
       for (const field of allowedFields) {
         if (updateData[field] !== undefined) {
-          filteredData[field] = updateData[field];
+          if (field === 'dateOfBirth') {
+            const date = new Date(updateData[field]);
+            if (isNaN(date.getTime())) {
+              throw new ApiError(400, 'Invalid date format for dateOfBirth. Expected ISO-8601 DateTime or valid date string.');
+            }
+            filteredData[field] = date;
+          } else {
+            filteredData[field] = updateData[field];
+          }
         }
       }
 
@@ -548,6 +556,7 @@ class UserService {
             firstName: true,
             lastName: true,
             email: true,
+            profilePicture: true,
             accountType: true,
             isVerified: true,
             createdAt: true
@@ -573,6 +582,40 @@ class UserService {
     } catch (error) {
       console.error('[USER] Error searching users:', error);
       throw new ApiError(500, 'Failed to search users');
+    }
+  }
+  /**
+   * Bulk search users by contact list
+   */
+  async bulkSearchUsers(contacts) {
+    try {
+      // Extract emails and phones from contacts list
+      // Assuming contacts is array of { email?, phone? }
+      const emails = contacts.filter(c => c.email).map(c => c.email);
+      const phones = contacts.filter(c => c.phone).map(c => c.phone);
+
+      const users = await prisma.user.findMany({
+        where: {
+          OR: [
+            { email: { in: emails } },
+            { phone: { in: phones } }
+          ],
+          isActive: true
+        },
+        select: {
+          id: true,
+          firstName: true,
+          lastName: true,
+          profilePicture: true,
+          email: true,
+          phone: true
+        }
+      });
+
+      return users;
+    } catch (error) {
+      console.error('[USER] Error bulk searching users:', error);
+      throw new ApiError(500, 'Failed to bulk search users');
     }
   }
 }

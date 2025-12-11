@@ -435,7 +435,8 @@ class CommunityService {
                     id: true,
                     firstName: true,
                     lastName: true,
-                    accountType: true
+                    accountType: true,
+                    profilePicture: true
                   }
                 },
                 likes: userId ? {

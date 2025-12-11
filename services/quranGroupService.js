@@ -1,5 +1,6 @@
 const { getPrismaClient } = require('../config/database');
 const { ApiError, ErrorCodes } = require('../utils/apiError');
+const notificationService = require('./notificationService'); // Import NotificationService
 
 const prisma = getPrismaClient();
 
@@ -13,32 +14,23 @@ class QuranGroupService {
    */
   async createGroup(userId, data) {
     try {
-      const { name, description, maxMembers = 30 } = data;
+      const { name, description, maxMembers = 30, assignmentMode = 'AUTO', isPrivate = false } = data;
 
       // Create group and add creator as the first member (admin)
-      // Creator also gets the first Juz (1) by default or random? 
-      // User requirement: "after the all memers join then the group will be privat and each member auto asign 1 juz per user"
-      // So initially we just add them. Assignment happens later or progressively.
-      // Let's implement auto-assignment as they join if that's the preferred flow, 
-      // OR wait for full group.
-      // User said: "each member auto asign 1 juz per user so after join they will see there tast juz"
-      // This implies assignment happens UPON JOINING or when group starts.
-      // But also "after the all memers join then the group will be privat and each member auto asign"
-      // Let's assign on join to be safe and ensure unique juzs are taken.
-
-      // First, check if user is already in a group? (Optional constraint)
-
       const group = await prisma.quranGroup.create({
         data: {
           name,
           description,
           createdBy: userId,
-          maxMembers: maxMembers || 30,
+          maxMembers: parseInt(maxMembers) || 30,
           currentMembers: 1,
+          assignmentMode,
+          isPrivate,
           members: {
             create: {
               userId,
-              assignedJuz: 1 // Creator gets Juz 1 by default for now
+              role: 'ADMIN',
+              status: 'JOINED'
             }
           }
         },
@@ -60,68 +52,792 @@ class QuranGroupService {
 
       return group;
     } catch (error) {
-      throw new ApiError(500, 'Failed to create Quran group', ErrorCodes.DATABASE_ERROR);
+      console.error('[QURAN_GROUP] Error creating group:', error);
+      throw new ApiError(500, 'Failed to create Quran group');
     }
   }
 
   /**
-   * Join a Quran Group
+   * Invite a user to the group
    */
-  async joinGroup(userId, groupId) {
+  async inviteUser(requesterId, groupId, inviteeId) {
     try {
+      // Check permissions
       const group = await prisma.quranGroup.findUnique({
         where: { id: groupId },
-        include: {
-          members: true
-        }
+        include: { members: true }
       });
 
-      if (!group) {
-        throw new ApiError(404, 'Group not found');
-      }
+      if (!group) throw new ApiError(404, 'Group not found');
 
-      if (group.isPrivate || !group.isActive) {
-        throw new ApiError(400, 'Cannot join this group');
+      const requesterMember = group.members.find(m => m.userId === requesterId);
+      if (!requesterMember || requesterMember.role !== 'ADMIN') {
+        throw new ApiError(403, 'Only admins can invite users');
       }
 
       if (group.currentMembers >= group.maxMembers) {
         throw new ApiError(400, 'Group is full');
       }
 
+      // Check if user is already a member or invited
       const existingMember = await prisma.quranGroupMember.findUnique({
         where: {
           groupId_userId: {
             groupId,
-            userId
+            userId: inviteeId
           }
         }
       });
 
       if (existingMember) {
-        throw new ApiError(400, 'You are already a member of this group');
-      }
-
-      // Assign next available Juz
-      const assignedJuzs = group.members.map(m => m.assignedJuz).filter(j => j !== null);
-      let nextJuz = 1;
-      // Find first unassigned Juz from 1 to 30
-      for (let i = 1; i <= 30; i++) {
-        if (!assignedJuzs.includes(i)) {
-          nextJuz = i;
-          break;
+        if (existingMember.status === 'JOINED') throw new ApiError(400, 'User is already a member');
+        if (existingMember.status === 'INVITED') throw new ApiError(400, 'User is already invited');
+        if (existingMember.status === 'REQUESTED') {
+            // If they requested, just approve them implicitly
+            return this.approveJoinRequest(requesterId, groupId, inviteeId);
         }
       }
 
-      // If we somehow ran out of juzs (e.g. maxMembers > 30), assignedJuz could be null or loop
-      if (group.maxMembers > 30 && nextJuz > 30) {
-        nextJuz = null; // No juz available
+      // Create invitation
+      const member = await prisma.quranGroupMember.create({
+        data: {
+          groupId,
+          userId: inviteeId,
+          role: 'MEMBER',
+          status: 'INVITED',
+          invitedBy: requesterId
+        },
+        include: {
+          user: {
+            select: { id: true, firstName: true, lastName: true, email: true }
+          }
+        }
+      });
+
+      // Send notification to invitee
+      // Get inviter details for the message
+      const inviter = await prisma.user.findUnique({ where: { id: requesterId }, select: { firstName: true, lastName: true } });
+      const inviterName = inviter ? `${inviter.firstName} ${inviter.lastName}` : 'An admin';
+
+      await notificationService.createNotification(inviteeId, {
+        title: 'Group Invitation',
+        message: `${inviterName} invited you to join Quran Group "${group.name}"`,
+        notificationType: 'GROUP_INVITE',
+        data: { groupId, groupName: group.name, inviterId: requesterId }
+      });
+
+      return member;
+    } catch (error) {
+      if (error instanceof ApiError) throw error;
+      console.error('[QURAN_GROUP] Error inviting user:', error);
+      throw new ApiError(500, 'Failed to invite user');
+    }
+  }
+
+  /**
+   * Request to join a group
+   */
+  async requestJoin(userId, groupId) {
+    try {
+      const group = await prisma.quranGroup.findUnique({ where: { id: groupId } });
+      if (!group) throw new ApiError(404, 'Group not found');
+      
+      if (group.currentMembers >= group.maxMembers) {
+        throw new ApiError(400, 'Group is full');
       }
 
-      const newMember = await prisma.quranGroupMember.create({
+      const existingMember = await prisma.quranGroupMember.findUnique({
+        where: { groupId_userId: { groupId, userId } }
+      });
+
+      if (existingMember) {
+        if (existingMember.status === 'JOINED') throw new ApiError(400, 'Already a member');
+        if (existingMember.status === 'INVITED') {
+            // Accept invite implicitly
+            return this.respondToInvite(userId, groupId, 'ACCEPT');
+        }
+        if (existingMember.status === 'REQUESTED') throw new ApiError(400, 'Request already pending');
+        if (existingMember.status === 'REJECTED') throw new ApiError(400, 'Your previous request was rejected');
+      }
+
+      const member = await prisma.quranGroupMember.create({
         data: {
           groupId,
           userId,
-          assignedJuz: nextJuz
+          role: 'MEMBER',
+          status: 'REQUESTED'
+        }
+      });
+
+      return member;
+    } catch (error) {
+        if (error instanceof ApiError) throw error;
+        console.error('[QURAN_GROUP] Error requesting join:', error);
+        throw new ApiError(500, 'Failed to request to join');
+    }
+  }
+
+  /**
+   * Respond to group invitation (Accept/Reject)
+   */
+  async respondToInvite(userId, groupId, action) { // action: 'ACCEPT' | 'REJECT'
+    try {
+      const member = await prisma.quranGroupMember.findUnique({
+        where: { groupId_userId: { groupId, userId } }
+      });
+
+      if (!member || member.status !== 'INVITED') {
+        throw new ApiError(404, 'No pending invitation found');
+      }
+
+      if (action === 'REJECT') {
+        await prisma.quranGroupMember.delete({
+            where: { id: member.id }
+        });
+        return { message: 'Invitation rejected' };
+      }
+
+      // Accept
+      const updatedMember = await prisma.quranGroupMember.update({
+        where: { id: member.id },
+        data: { status: 'JOINED', joinedAt: new Date() }
+      });
+
+      // Increment group count
+      await prisma.quranGroup.update({
+        where: { id: groupId },
+        data: { currentMembers: { increment: 1 } }
+      });
+
+      // Auto-assign next available Juz if mode is AUTO
+      // Check group mode
+      const group = await prisma.quranGroup.findUnique({ where: { id: groupId } });
+      if (group && group.assignmentMode === 'AUTO') {
+          await this._assignNextAvailableJuz(groupId, userId);
+      }
+
+      return updatedMember;
+    } catch (error) {
+        if (error instanceof ApiError) throw error;
+        console.error('[QURAN_GROUP] Error responding to invite:', error);
+        throw new ApiError(500, 'Failed to respond to invitation');
+    }
+  }
+
+  /**
+   * Approve or Reject Join Request (Admin only)
+   */
+  async handleJoinRequest(requesterId, groupId, targetUserId, action) { // action: 'APPROVE' | 'REJECT'
+    try {
+        // Verify admin
+        const requesterMember = await prisma.quranGroupMember.findUnique({
+            where: { groupId_userId: { groupId, userId: requesterId } }
+        });
+        
+        if (!requesterMember || requesterMember.role !== 'ADMIN') {
+            throw new ApiError(403, 'Not authorized');
+        }
+
+        const targetMember = await prisma.quranGroupMember.findUnique({
+            where: { groupId_userId: { groupId, userId: targetUserId } }
+        });
+
+        if (!targetMember || targetMember.status !== 'REQUESTED') {
+            throw new ApiError(404, 'No pending request found for this user');
+        }
+
+        if (action === 'REJECT') {
+            await prisma.quranGroupMember.update({
+                where: { id: targetMember.id },
+                data: { status: 'REJECTED' }
+            });
+            return { message: 'Request rejected' };
+        }
+
+        // Approve
+        const updatedMember = await prisma.quranGroupMember.update({
+            where: { id: targetMember.id },
+            data: { status: 'JOINED', joinedAt: new Date() }
+        });
+
+        await prisma.quranGroup.update({
+            where: { id: groupId },
+            data: { currentMembers: { increment: 1 } }
+        });
+
+        // Auto-assign next available Juz if mode is AUTO
+        // Check group mode
+        const group = await prisma.quranGroup.findUnique({ where: { id: groupId } });
+        if (group && group.assignmentMode === 'AUTO') {
+            await this._assignNextAvailableJuz(groupId, targetUserId);
+        }
+
+        return updatedMember;
+
+    } catch (error) {
+        if (error instanceof ApiError) throw error;
+        console.error('[QURAN_GROUP] Error handling join request:', error);
+        throw new ApiError(500, 'Failed to handle join request');
+    }
+  }
+
+  /**
+   * Distribute Juzs (Auto or Manual)
+   * If auto: distributes 30 juzs among joined members
+   */
+  async distributeJuzs(userId, groupId) {
+    try {
+        const group = await prisma.quranGroup.findUnique({
+            where: { id: groupId },
+            include: { members: { where: { status: 'JOINED' } } }
+        });
+
+        if (!group) throw new ApiError(404, 'Group not found');
+        
+        const requester = group.members.find(m => m.userId === userId);
+        if (!requester || requester.role !== 'ADMIN') {
+            throw new ApiError(403, 'Only admin can distribute Juzs');
+        }
+
+        if (group.assignmentMode === 'AUTO') {
+            return this._distributeAuto(group);
+        } else {
+            throw new ApiError(400, 'Group is in MANUAL mode. Use assignJuzToMember instead.');
+        }
+    } catch (error) {
+        if (error instanceof ApiError) throw error;
+        console.error('[QURAN_GROUP] Error distributing Juzs:', error);
+        throw new ApiError(500, 'Failed to distribute Juzs');
+    }
+  }
+
+  /**
+   * Helper: Auto Distribute Juzs (1 per user)
+   */
+  async _distributeAuto(group) {
+    const members = group.members;
+    const memberCount = members.length;
+    if (memberCount === 0) return;
+
+    // Clear existing assignments
+    const memberIds = members.map(m => m.id);
+    await prisma.quranGroupAssignment.deleteMany({
+        where: { memberId: { in: memberIds } }
+    });
+
+    const totalJuz = 30;
+    const assignmentsToCreate = [];
+    
+    // Assign 1 Juz per member (up to 30)
+    for (let i = 0; i < memberCount && i < totalJuz; i++) {
+        assignmentsToCreate.push({
+            memberId: members[i].id,
+            juzNumber: i + 1
+        });
+    }
+
+    await prisma.quranGroupAssignment.createMany({
+        data: assignmentsToCreate
+    });
+
+    return { message: 'Juzs distributed successfully (1 per member)', assignmentsCount: assignmentsToCreate.length };
+  }
+
+  /**
+   * Manual Assignment
+   */
+  async assignJuzToMember(requesterId, groupId, targetMemberId, juzNumbers) { // juzNumbers: [1, 2, ...]
+    try {
+        const group = await prisma.quranGroup.findUnique({
+            where: { id: groupId },
+            include: { members: true }
+        });
+
+        if (!group) throw new ApiError(404, 'Group not found');
+        
+        const requester = group.members.find(m => m.userId === requesterId);
+        if (!requester || requester.role !== 'ADMIN') {
+            throw new ApiError(403, 'Only admin can assign Juzs');
+        }
+
+        // Validate target member belongs to group
+        const targetMember = group.members.find(m => m.id === targetMemberId);
+        if (!targetMember) throw new ApiError(404, 'Member not found in group');
+
+        // Check if Juzs are already assigned to someone else in the group?
+        // Ideally yes, but maybe overlaps are allowed? Usually not for completion groups.
+        // Let's enforce uniqueness within group.
+        
+        const existingAssignments = await prisma.quranGroupAssignment.findMany({
+            where: {
+                member: { groupId },
+                juzNumber: { in: juzNumbers }
+            },
+            include: { member: true }
+        });
+
+        const conflict = existingAssignments.find(a => a.memberId !== targetMemberId);
+        if (conflict) {
+            throw new ApiError(400, `Juz ${conflict.juzNumber} is already assigned to ${conflict.member.userId}`); // Should map to name ideally
+        }
+
+        // Create or update assignments
+        // First delete existing assignments for this user if we are "setting" their list
+        // Or should we just add? Assuming "set" logic.
+        // Actually, let's just add new ones and ignore existing ones for THIS user.
+        
+        const newAssignments = juzNumbers.map(juz => ({
+            memberId: targetMemberId,
+            juzNumber: juz
+        }));
+
+        // Using transaction to handle potential conflicts safely
+        await prisma.$transaction(async (tx) => {
+            // Remove these juzs if they were assigned to this user already (to reset progress? or just skip?)
+            // If we want to preserve progress, we should check existence.
+            // For simplicity: upsert or ignore.
+            // createMany with skipDuplicates is supported in some providers but standard approach:
+            
+            for (const juz of juzNumbers) {
+                const existing = await tx.quranGroupAssignment.findUnique({
+                    where: { memberId_juzNumber: { memberId: targetMemberId, juzNumber: juz } }
+                });
+                
+                if (!existing) {
+                    await tx.quranGroupAssignment.create({
+                        data: { memberId: targetMemberId, juzNumber: juz }
+                    });
+                }
+            }
+        });
+
+        return { message: 'Assignments updated' };
+
+    } catch (error) {
+        if (error instanceof ApiError) throw error;
+        console.error('[QURAN_GROUP] Error assigning Juz:', error);
+        throw new ApiError(500, 'Failed to assign Juz');
+    }
+  }
+
+  /**
+   * Remove Assignment (Admin Only)
+   */
+  async removeAssignment(requesterId, groupId, targetMemberId, juzNumber) {
+    try {
+      // Verify Admin
+      const requesterMember = await prisma.quranGroupMember.findUnique({
+          where: { groupId_userId: { groupId, userId: requesterId } }
+      });
+      
+      if (!requesterMember || requesterMember.role !== 'ADMIN') {
+          throw new ApiError(403, 'Not authorized');
+      }
+
+      // Find assignment
+      const assignment = await prisma.quranGroupAssignment.findUnique({
+          where: { memberId_juzNumber: { memberId: targetMemberId, juzNumber } }
+      });
+
+      if (!assignment) {
+          throw new ApiError(404, 'Assignment not found');
+      }
+
+      // Delete assignment
+      await prisma.quranGroupAssignment.delete({
+          where: { id: assignment.id }
+      });
+
+      return { message: `Juz ${juzNumber} assignment removed` };
+    } catch (error) {
+      if (error instanceof ApiError) throw error;
+      console.error('[QURAN_GROUP] Error removing assignment:', error);
+      throw new ApiError(500, 'Failed to remove assignment');
+    }
+  }
+
+  /**
+   * Remove Member (Kick) (Admin Only)
+   */
+  async removeMember(requesterId, groupId, targetMemberId) {
+    try {
+        // Verify Admin
+        const requesterMember = await prisma.quranGroupMember.findUnique({
+            where: { groupId_userId: { groupId, userId: requesterId } }
+        });
+        
+        if (!requesterMember || requesterMember.role !== 'ADMIN') {
+            throw new ApiError(403, 'Not authorized');
+        }
+
+        // Find target member
+        const targetMember = await prisma.quranGroupMember.findUnique({
+            where: { id: targetMemberId }
+        });
+
+        if (!targetMember) {
+            throw new ApiError(404, 'Member not found');
+        }
+        
+        if (targetMember.groupId !== groupId) {
+            throw new ApiError(400, 'Member does not belong to this group');
+        }
+
+        await prisma.quranGroupMember.delete({
+            where: { id: targetMemberId }
+        });
+
+        // Decrement count
+        await prisma.quranGroup.update({
+            where: { id: groupId },
+            data: { currentMembers: { decrement: 1 } }
+        });
+
+        return { message: 'Member removed successfully' };
+    } catch (error) {
+        if (error instanceof ApiError) throw error;
+        console.error('[QURAN_GROUP] Error removing member:', error);
+        throw new ApiError(500, 'Failed to remove member');
+    }
+  }
+
+  /**
+   * Disable User (Ban from Group) (Admin Only)
+   * Effectively removes them and sets status to REJECTED so they can't re-join easily?
+   * Or if user meant global disable, that is user service.
+   * Assuming Group Context: "Disable" = Ban/Reject
+   */
+  async disableMember(requesterId, groupId, targetMemberId) {
+    try {
+        // Verify Admin
+        const requesterMember = await prisma.quranGroupMember.findUnique({
+            where: { groupId_userId: { groupId, userId: requesterId } }
+        });
+        
+        if (!requesterMember || requesterMember.role !== 'ADMIN') {
+            throw new ApiError(403, 'Not authorized');
+        }
+
+        const targetMember = await prisma.quranGroupMember.findUnique({
+            where: { id: targetMemberId }
+        });
+
+        if (!targetMember) throw new ApiError(404, 'Member not found');
+
+        // Set status to REJECTED (Banned)
+        await prisma.quranGroupMember.update({
+            where: { id: targetMemberId },
+            data: { status: 'REJECTED' }
+        });
+        
+        // Remove their assignments?
+        await prisma.quranGroupAssignment.deleteMany({
+            where: { memberId: targetMemberId }
+        });
+
+        // Decrement count since they are no longer "JOINED" active member
+        if (targetMember.status === 'JOINED') {
+            await prisma.quranGroup.update({
+                where: { id: groupId },
+                data: { currentMembers: { decrement: 1 } }
+            });
+        }
+
+        return { message: 'Member disabled (banned) successfully' };
+    } catch (error) {
+        if (error instanceof ApiError) throw error;
+        console.error('[QURAN_GROUP] Error disabling member:', error);
+        throw new ApiError(500, 'Failed to disable member');
+    }
+  }
+  
+  /**
+   * Update Reading Progress
+   */
+  async updateProgress(userId, groupId, juzNumber, completedAyahs, lastReadAyah, isCompleted) {
+    try {
+        const member = await prisma.quranGroupMember.findUnique({
+            where: { groupId_userId: { groupId, userId } }
+        });
+
+        if (!member) throw new ApiError(404, 'Member not found');
+
+        const assignment = await prisma.quranGroupAssignment.findUnique({
+            where: {
+                memberId_juzNumber: {
+                    memberId: member.id,
+                    juzNumber
+                }
+            }
+        });
+
+        if (!assignment) throw new ApiError(404, 'Juz not assigned to you');
+
+        const updated = await prisma.quranGroupAssignment.update({
+            where: { id: assignment.id },
+            data: {
+                completedAyahs,
+                lastReadAyah,
+                isCompleted: isCompleted || false
+            }
+        });
+
+        // If completed, assign next available Juz
+        if (isCompleted) {
+            await this._assignNextAvailableJuz(groupId, member.id);
+        }
+
+        return updated;
+
+    } catch (error) {
+        if (error instanceof ApiError) throw error;
+        console.error('[QURAN_GROUP] Error updating progress:', error);
+        throw new ApiError(500, 'Failed to update progress');
+    }
+  }
+
+  /**
+   * Assign next available Juz to member
+   */
+  async _assignNextAvailableJuz(groupId, memberId) {
+      try {
+          // Get all current assignments in the group
+          const assignments = await prisma.quranGroupAssignment.findMany({
+              where: {
+                  member: { groupId }
+              },
+              select: { juzNumber: true }
+          });
+
+          const assignedJuzs = new Set(assignments.map(a => a.juzNumber));
+          let nextJuz = null;
+
+          // Find first unassigned Juz (1-30)
+          for (let i = 1; i <= 30; i++) {
+              if (!assignedJuzs.has(i)) {
+                  nextJuz = i;
+                  break;
+              }
+          }
+
+          if (nextJuz) {
+              await prisma.quranGroupAssignment.create({
+                  data: {
+                      memberId,
+                      juzNumber: nextJuz
+                  }
+              });
+              console.log(`[QURAN_GROUP] Auto-assigned Juz ${nextJuz} to member ${memberId}`);
+          } else {
+              console.log(`[QURAN_GROUP] No available Juz to auto-assign for group ${groupId}`);
+          }
+      } catch (error) {
+          console.error('[QURAN_GROUP] Error auto-assigning next Juz:', error);
+          // Don't throw error to avoid blocking the progress update response
+      }
+  }
+  
+  /**
+   * Get Group Details
+   */
+  async getGroupDetails(groupId) {
+    const group = await prisma.quranGroup.findUnique({
+        where: { id: groupId },
+        include: {
+            members: {
+                include: {
+                    user: {
+                        select: { id: true, firstName: true, lastName: true, profilePicture: true }
+                    },
+                    assignments: {
+                        orderBy: { juzNumber: 'asc' }
+                    }
+                }
+            }
+        }
+    });
+
+    if (!group) return null;
+
+    // Create a map for quick lookup: juzNumber -> totalAyahs
+    const juzTotalAyahs = {};
+    // Note: If ayahs relation isn't fully populated, we might need a fallback or sum 'numberOfAyahs' from Surahs if structure differs.
+    // Assuming quranJuz -> ayahs relation is populated or we can use start/end mapping.
+    // Alternative: Use a hardcoded map or query aggregate if data is heavy.
+    // Let's assume we can aggregate count from QuranAyah where juzNumber = X
+    
+    // Better approach: Query counts directly
+    const juzCounts = await prisma.quranAyah.groupBy({
+        by: ['juz'],
+        _count: {
+            id: true
+        }
+    });
+    
+    juzCounts.forEach(item => {
+        if (item.juz) {
+            juzTotalAyahs[item.juz] = item._count.id;
+        }
+    });
+
+    // Enhance assignments with totalAyahs
+    group.members.forEach(member => {
+        member.assignments.forEach(assignment => {
+            assignment.totalAyahs = juzTotalAyahs[assignment.juzNumber] || 0;
+        });
+    });
+
+    return group;
+  }
+
+  /**
+   * Get All Public Groups
+   */
+  async getAllPublicGroups({ page = 1, limit = 20, search }) {
+    try {
+      const where = {
+        isPrivate: false,
+        isActive: true
+      };
+
+      if (search) {
+        where.OR = [
+          { name: { contains: search, mode: 'insensitive' } },
+          { description: { contains: search, mode: 'insensitive' } }
+        ];
+      }
+
+      const [groups, total] = await Promise.all([
+        prisma.quranGroup.findMany({
+          where,
+          skip: (page - 1) * limit,
+          take: limit,
+          orderBy: { createdAt: 'desc' },
+          include: {
+            _count: {
+              select: { members: true }
+            }
+          }
+        }),
+        prisma.quranGroup.count({ where })
+      ]);
+
+      return {
+        groups,
+        pagination: {
+          page,
+          limit,
+          total,
+          totalPages: Math.ceil(total / limit)
+        }
+      };
+    } catch (error) {
+      console.error('[QURAN_GROUP] Error getting public groups:', error);
+      throw new ApiError(500, 'Failed to retrieve public groups');
+    }
+  }
+
+  /**
+   * Get User's Groups
+   */
+  async getUserGroups(userId, { page = 1, limit = 20 }) {
+    try {
+      const where = {
+        members: {
+          some: {
+            userId,
+            status: 'JOINED'
+          }
+        },
+        isActive: true
+      };
+
+      const [groups, total] = await Promise.all([
+        prisma.quranGroup.findMany({
+          where,
+          skip: (page - 1) * limit,
+          take: limit,
+          orderBy: { createdAt: 'desc' },
+          include: {
+            members: {
+              where: { userId },
+              include: {
+                assignments: true
+              }
+            },
+            _count: {
+              select: { members: true }
+            }
+          }
+        }),
+        prisma.quranGroup.count({ where })
+      ]);
+
+      return {
+        groups,
+        pagination: {
+          page,
+          limit,
+          total,
+          totalPages: Math.ceil(total / limit)
+        }
+      };
+    } catch (error) {
+      console.error('[QURAN_GROUP] Error getting user groups:', error);
+      throw new ApiError(500, 'Failed to retrieve user groups');
+    }
+  }
+  /**
+   * Get User's Sent Requests (Pending/Rejected)
+   */
+  async getUserRequests(userId) {
+    try {
+      const requests = await prisma.quranGroupMember.findMany({
+        where: {
+          userId,
+          status: { in: ['REQUESTED', 'REJECTED'] }
+        },
+        include: {
+          group: {
+            select: {
+              id: true,
+              name: true,
+              description: true,
+              currentMembers: true,
+              maxMembers: true
+            }
+          }
+        },
+        orderBy: {
+          joinedAt: 'desc' // Uses joinedAt as request time
+        }
+      });
+
+      return requests;
+    } catch (error) {
+      console.error('[QURAN_GROUP] Error getting user requests:', error);
+      throw new ApiError(500, 'Failed to retrieve user requests');
+    }
+  }
+
+  /**
+   * Get Group's Incoming Join Requests (Admin only)
+   */
+  async getGroupJoinRequests(requesterId, groupId) {
+    try {
+      // Check if requester is admin
+      const adminMember = await prisma.quranGroupMember.findUnique({
+        where: { groupId_userId: { groupId, userId: requesterId } }
+      });
+
+      if (!adminMember || adminMember.role !== 'ADMIN') {
+        throw new ApiError(403, 'Only admins can view join requests');
+      }
+
+      const requests = await prisma.quranGroupMember.findMany({
+        where: {
+          groupId,
+          status: 'REQUESTED'
         },
         include: {
           user: {
@@ -129,145 +845,22 @@ class QuranGroupService {
               id: true,
               firstName: true,
               lastName: true,
+              email: true,
               profilePicture: true
             }
           }
+        },
+        orderBy: {
+          joinedAt: 'desc'
         }
       });
 
-      // Update group count and check if full
-      const isFull = (group.currentMembers + 1) >= group.maxMembers;
-      await prisma.quranGroup.update({
-        where: { id: groupId },
-        data: {
-          currentMembers: { increment: 1 },
-          isPrivate: isFull // Auto-private when full
-        }
-      });
-
-      return newMember;
+      return requests;
     } catch (error) {
       if (error instanceof ApiError) throw error;
-      throw new ApiError(500, 'Failed to join group', ErrorCodes.DATABASE_ERROR);
+      console.error('[QURAN_GROUP] Error getting group requests:', error);
+      throw new ApiError(500, 'Failed to retrieve group requests');
     }
-  }
-
-  /**
-   * Get Group Details with Member Progress
-   */
-  async getGroupDetails(groupId) {
-    try {
-      const group = await prisma.quranGroup.findUnique({
-        where: { id: groupId },
-        include: {
-          creator: {
-            select: {
-              id: true,
-              firstName: true,
-              lastName: true
-            }
-          },
-          members: {
-            include: {
-              user: {
-                select: {
-                  id: true,
-                  firstName: true,
-                  lastName: true,
-                  profilePicture: true
-                }
-              }
-            },
-            orderBy: { assignedJuz: 'asc' }
-          }
-        }
-      });
-
-      if (!group) throw new ApiError(404, 'Group not found');
-      return group;
-    } catch (error) {
-      throw new ApiError(500, 'Failed to fetch group details');
-    }
-  }
-
-  /**
-   * Mark Juz as Completed
-   */
-  async completeJuz(userId, groupId) {
-    try {
-      const member = await prisma.quranGroupMember.findUnique({
-        where: {
-          groupId_userId: {
-            groupId,
-            userId
-          }
-        }
-      });
-
-      if (!member) throw new ApiError(404, 'Member not found');
-      if (member.isCompleted) throw new ApiError(400, 'Juz already completed');
-
-      // Mark member complete
-      const updatedMember = await prisma.quranGroupMember.update({
-        where: { id: member.id },
-        data: {
-          isCompleted: true,
-          completedAt: new Date()
-        }
-      });
-
-      // Check if ALL members have completed
-      const group = await prisma.quranGroup.findUnique({
-        where: { id: groupId },
-        include: { members: true }
-      });
-
-      const allCompleted = group.members.every(m => m.isCompleted);
-
-      if (allCompleted) {
-        await prisma.quranGroup.update({
-          where: { id: groupId },
-          data: {
-            isCompleted: true,
-            completedAt: new Date()
-          }
-        });
-      }
-
-      return updatedMember;
-    } catch (error) {
-      throw new ApiError(500, 'Failed to update progress');
-    }
-  }
-
-  /**
-   * Leave Group (Optional - reassign juz?)
-   */
-  async leaveGroup(userId, groupId) {
-      // Implementation depends on requirements:
-      // If user leaves, their juz becomes free.
-      // Group count decreases.
-      // Private status might toggle back if it was full?
-      
-      const member = await prisma.quranGroupMember.findUnique({
-          where: { groupId_userId: { groupId, userId } }
-      });
-      
-      if (!member) throw new ApiError(404, 'Member not found');
-
-      await prisma.quranGroupMember.delete({
-          where: { id: member.id }
-      });
-
-      await prisma.quranGroup.update({
-          where: { id: groupId },
-          data: {
-              currentMembers: { decrement: 1 },
-              isPrivate: false // Re-open group if someone leaves
-          }
-      });
-
-      return { success: true };
   }
 }
 

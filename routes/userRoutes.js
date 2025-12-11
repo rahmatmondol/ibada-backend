@@ -198,4 +198,15 @@ router.get('/:userId',
   asyncHandler(userController.getUserById)
 );
 
+/**
+ * @route   POST /api/v1/users/contacts/search
+ * @desc    Bulk search users by contact list
+ * @access  Private
+ */
+router.post('/contacts/search', 
+  authenticateToken,
+  userRateLimit,
+  asyncHandler(userController.bulkSearchUsers)
+);
+
 module.exports = router;

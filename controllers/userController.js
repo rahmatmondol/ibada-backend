@@ -347,32 +347,36 @@ class UserController {
    */
   async getFamilyOverview(req, res, next) {
     try {
-      const parentId = req.user.id;
+      const userId = req.user.id;
 
-      if (req.user.accountType !== 'PARENTS') {
-        throw new ApiError(403, 'Only parent accounts can access family overview');
-      }
-
-      const [parentProfile, children] = await Promise.all([
-        userService.getUserProfile(parentId),
-        userService.getUserChildren(parentId)
-      ]);
+      const family = await userService.getFamilyMembers(userId);
 
       res.json({
         success: true,
-        message: 'Family overview retrieved successfully',
-        data: {
-          parent: {
-            id: parentProfile.id,
-            firstName: parentProfile.firstName,
-            lastName: parentProfile.lastName,
-            email: parentProfile.email,
-            createdAt: parentProfile.createdAt
-          },
-          children: children,
-          familySize: children.length + 1,
-          activeChildren: children.filter(child => child.isActive).length
-        }
+        data: family
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * Bulk search users by contact list
+   */
+  async bulkSearchUsers(req, res, next) {
+    try {
+      const { contacts } = req.body;
+
+      if (!Array.isArray(contacts)) {
+        throw new ApiError(400, 'Contacts must be an array');
+      }
+
+      const users = await userService.bulkSearchUsers(contacts);
+
+      res.json({
+        success: true,
+        message: `${users.length} users found from contact list`,
+        data: users
       });
     } catch (error) {
       next(error);

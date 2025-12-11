@@ -757,9 +757,12 @@ model QuranGroup {
   maxMembers    Int       @default(30) @map("max_members")
   currentMembers Int      @default(0) @map("current_members")
   
+  // Settings
+  assignmentMode GroupAssignmentMode @default(AUTO) @map("assignment_mode")
+  
   // Status flags
   isActive      Boolean   @default(true) @map("is_active")
-  isPrivate     Boolean   @default(false) @map("is_private") // Becomes private when full or manually set
+  isPrivate     Boolean   @default(false) @map("is_private")
   isCompleted   Boolean   @default(false) @map("is_completed")
   completedAt   DateTime? @map("completed_at")
   
@@ -780,10 +783,15 @@ model QuranGroupMember {
   groupId       String    @map("group_id")
   userId        String    @map("user_id")
   
-  // Assignments
-  assignedJuz   Int?      @map("assigned_juz") // 1-30
+  // Role & Status
+  role          GroupRole         @default(MEMBER)
+  status        GroupMemberStatus @default(JOINED)
+  invitedBy     String?           @map("invited_by")
   
-  // Progress
+  // Assignments & Progress (via relation)
+  assignments   QuranGroupAssignment[]
+
+  // Overall Progress (Aggregate)
   isCompleted   Boolean   @default(false) @map("is_completed")
   completedAt   DateTime? @map("completed_at")
   
@@ -795,8 +803,43 @@ model QuranGroupMember {
   user          User       @relation("QuranGroupMembership", fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([groupId, userId])
-  // Ensure one user can only be assigned one Juz in a specific group (handled by logic, but unique constraint on assignment might be tricky if reassignment happens, so keep it flexible)
   @@map("quran_group_members")
+}
+
+// Quran Group Assignments (Juz Assignments)
+model QuranGroupAssignment {
+  id            String    @id @default(cuid())
+  memberId      String    @map("member_id")
+  juzNumber     Int       @map("juz_number") // 1-30
+  
+  // Progress
+  isCompleted   Boolean   @default(false) @map("is_completed")
+  completedAyahs Int      @default(0) @map("completed_ayahs")
+  lastReadAyah   Int?     @map("last_read_ayah") // Last specific ayah number
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  member        QuranGroupMember @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+  @@unique([memberId, juzNumber])
+  @@map("quran_group_assignments")
+}
+
+enum GroupAssignmentMode {
+  AUTO
+  MANUAL
+}
+
+enum GroupRole {
+  ADMIN
+  MEMBER
+}
+
+enum GroupMemberStatus {
+  INVITED
+  REQUESTED
+  JOINED
+  REJECTED
+  LEFT
 }
 
 // User Amol Wishlist model
