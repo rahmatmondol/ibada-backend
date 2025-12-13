@@ -640,7 +640,7 @@ class QuranGroupService {
   /**
    * Get Group Details
    */
-  async getGroupDetails(groupId) {
+  async getGroupDetails(groupId, userId) {
     const group = await prisma.quranGroup.findUnique({
         where: { id: groupId },
         include: {
@@ -653,6 +653,13 @@ class QuranGroupService {
                         orderBy: { juzNumber: 'asc' }
                     }
                 }
+            },
+            creator: {
+                select: {
+                    firstName: true,
+                    lastName: true,
+                    profilePicture: true
+                }
             }
         }
     });
@@ -660,13 +667,6 @@ class QuranGroupService {
     if (!group) return null;
 
     // Create a map for quick lookup: juzNumber -> totalAyahs
-    const juzTotalAyahs = {};
-    // Note: If ayahs relation isn't fully populated, we might need a fallback or sum 'numberOfAyahs' from Surahs if structure differs.
-    // Assuming quranJuz -> ayahs relation is populated or we can use start/end mapping.
-    // Alternative: Use a hardcoded map or query aggregate if data is heavy.
-    // Let's assume we can aggregate count from QuranAyah where juzNumber = X
-    
-    // Better approach: Query counts directly
     const juzCounts = await prisma.quranAyah.groupBy({
         by: ['juz'],
         _count: {
@@ -674,20 +674,98 @@ class QuranGroupService {
         }
     });
     
+    const juzTotalAyahs = {};
     juzCounts.forEach(item => {
         if (item.juz) {
             juzTotalAyahs[item.juz] = item._count.id;
         }
     });
 
-    // Enhance assignments with totalAyahs
+    // Calculate group totals
+    let groupCompletedAyahs = 0;
+    // Calculate total ayahs in the Quran (sum of all Juz counts)
+    const quranTotalAyahs = Object.values(juzTotalAyahs).reduce((sum, count) => sum + count, 0);
+
+    // Enhance assignments with totalAyahs and percentage
     group.members.forEach(member => {
         member.assignments.forEach(assignment => {
-            assignment.totalAyahs = juzTotalAyahs[assignment.juzNumber] || 0;
+            const total = juzTotalAyahs[assignment.juzNumber] || 0;
+            const completed = assignment.completedAyahs || 0;
+            
+            assignment.totalAyahs = total;
+            assignment.completedAyahs = completed;
+            assignment.percentageCompleted = total > 0 
+                ? parseFloat(((completed / total) * 100).toFixed(2)) 
+                : 0;
+            
+            // Add to group total
+            groupCompletedAyahs += completed;
         });
     });
 
-    return group;
+    // Add group-level metrics
+    const baseUrl = process.env.APP_URL || `http://localhost:${process.env.PORT || 3000}`;
+    const groupData = {
+        ...group,
+        adminName: `${group.creator.firstName} ${group.creator.lastName}`.trim(),
+        groupImage: `${baseUrl}/uploads/quran.png`,
+        completedAyahs: groupCompletedAyahs,
+        totalAyahs: quranTotalAyahs, // Total ayahs in the Quran (6236)
+        percentageCompleted: quranTotalAyahs > 0 
+            ? parseFloat(((groupCompletedAyahs / quranTotalAyahs) * 100).toFixed(2)) 
+            : 0
+    };
+
+    // If user is a member, add detailed Juz Assignments (Grid View)
+    const isMember = userId && group.members.some(m => m.userId === userId);
+    
+    if (isMember) {
+        // Generate 1-30 Juz List
+        const juzAssignments = [];
+        
+        // Helper to find assignment
+        const findAssignment = (juzNum) => {
+            for (const member of group.members) {
+                const assignment = member.assignments.find(a => a.juzNumber === juzNum);
+                if (assignment) return { member, assignment };
+            }
+            return null;
+        };
+
+        for (let i = 1; i <= 30; i++) {
+            const total = juzTotalAyahs[i] || 0;
+            const found = findAssignment(i);
+            
+            if (found) {
+                const { member, assignment } = found;
+                juzAssignments.push({
+                    juzNumber: i,
+                    totalAyahs: total,
+                    isAssigned: true,
+                    completedAyahs: assignment.completedAyahs,
+                    percentageCompleted: assignment.percentageCompleted,
+                    assignedTo: {
+                        userId: member.userId,
+                        name: `${member.user.firstName} ${member.user.lastName}`.trim(),
+                        profilePicture: member.user.profilePicture
+                    }
+                });
+            } else {
+                juzAssignments.push({
+                    juzNumber: i,
+                    totalAyahs: total,
+                    isAssigned: false,
+                    completedAyahs: 0,
+                    percentageCompleted: 0,
+                    assignedTo: null
+                });
+            }
+        }
+        
+        groupData.juzAssignments = juzAssignments;
+    }
+
+    return groupData;
   }
 
   /**
@@ -716,14 +794,28 @@ class QuranGroupService {
           include: {
             _count: {
               select: { members: true }
+            },
+            creator: {
+              select: {
+                firstName: true,
+                lastName: true,
+                profilePicture: true
+              }
             }
           }
         }),
         prisma.quranGroup.count({ where })
       ]);
 
+      const baseUrl = process.env.HOST_URL || `http://localhost:${process.env.PORT || 3000}`;
+      const formattedGroups = groups.map(group => ({
+        ...group,
+        adminName: `${group.creator.firstName} ${group.creator.lastName}`.trim(),
+        groupImage: `${baseUrl}/uploads/quran.png` // Placeholder for Quran Group Image
+      }));
+
       return {
-        groups,
+        groups: formattedGroups,
         pagination: {
           page,
           limit,
@@ -767,14 +859,28 @@ class QuranGroupService {
             },
             _count: {
               select: { members: true }
+            },
+            creator: {
+              select: {
+                firstName: true,
+                lastName: true,
+                profilePicture: true
+              }
             }
           }
         }),
         prisma.quranGroup.count({ where })
       ]);
 
+      const baseUrl = process.env.APP_URL || `http://localhost:${process.env.PORT || 3000}`;
+      const formattedGroups = groups.map(group => ({
+        ...group,
+        adminName: `${group.creator.firstName} ${group.creator.lastName}`.trim(),
+        groupImage: `${baseUrl}/uploads/quran.png` // Placeholder
+      }));
+
       return {
-        groups,
+        groups: formattedGroups,
         pagination: {
           page,
           limit,
@@ -860,6 +966,145 @@ class QuranGroupService {
       if (error instanceof ApiError) throw error;
       console.error('[QURAN_GROUP] Error getting group requests:', error);
       throw new ApiError(500, 'Failed to retrieve group requests');
+    }
+  }
+
+  /**
+   * Get My Group Details (User specific view)
+   */
+  async getMyGroupDetails(userId, groupId) {
+    try {
+      // 1. Fetch Group with Metadata and Creator and ALL Members
+      const group = await prisma.quranGroup.findUnique({
+        where: { id: groupId },
+        include: {
+          creator: {
+            select: {
+              firstName: true,
+              lastName: true,
+              profilePicture: true
+            }
+          },
+          members: {
+            include: {
+              user: {
+                select: { id: true, firstName: true, lastName: true, profilePicture: true }
+              },
+              assignments: {
+                orderBy: { juzNumber: 'asc' }
+              }
+            }
+          }
+        }
+      });
+
+      if (!group) throw new ApiError(404, 'Group not found');
+      
+      // Check if user is actually a member
+      const isMember = group.members.some(m => m.userId === userId);
+      if (!isMember) {
+          throw new ApiError(403, 'You are not a member of this group');
+      }
+
+      // 2. Calculate Group-level Stats (Total Completed Ayahs)
+      // Quick Juz Total Map (or constant 6236)
+      const juzCounts = await prisma.quranAyah.groupBy({
+          by: ['juz'],
+          _count: { id: true }
+      });
+      const juzTotalAyahs = {};
+      juzCounts.forEach(item => {
+          if (item.juz) juzTotalAyahs[item.juz] = item._count.id;
+      });
+      const quranTotalAyahs = Object.values(juzTotalAyahs).reduce((sum, count) => sum + count, 0) || 6236;
+
+      let groupCompletedAyahs = 0;
+
+      // 3. Format Response & Enhance Members
+      const baseUrl = process.env.APP_URL || `http://localhost:${process.env.PORT || 3000}`;
+      
+      // Enhance ALL members with stats
+      group.members.forEach(member => {
+          member.assignments.forEach(assignment => {
+              const total = juzTotalAyahs[assignment.juzNumber] || 0;
+              const completed = assignment.completedAyahs || 0;
+              
+              assignment.totalAyahs = total;
+              assignment.completedAyahs = completed;
+              assignment.percentageCompleted = total > 0 
+                  ? parseFloat(((completed / total) * 100).toFixed(2)) 
+                  : 0;
+              
+              groupCompletedAyahs += completed;
+          });
+      });
+
+      const groupData = {
+          ...group,
+          adminName: `${group.creator.firstName} ${group.creator.lastName}`.trim(),
+          groupImage: `${baseUrl}/uploads/quran.png`,
+          completedAyahs: groupCompletedAyahs,
+          totalAyahs: quranTotalAyahs,
+          percentageCompleted: quranTotalAyahs > 0 
+              ? parseFloat(((groupCompletedAyahs / quranTotalAyahs) * 100).toFixed(2)) 
+              : 0
+      };
+
+      // If user is a member, add detailed Juz Assignments (Grid View)
+      // Note: isMember check was already done above
+      
+      if (isMember) {
+          // Generate 1-30 Juz List
+          const juzAssignments = [];
+          
+          // Helper to find assignment
+          const findAssignment = (juzNum) => {
+              for (const member of group.members) {
+                  const assignment = member.assignments.find(a => a.juzNumber === juzNum);
+                  if (assignment) return { member, assignment };
+              }
+              return null;
+          };
+
+          for (let i = 1; i <= 30; i++) {
+              const total = juzTotalAyahs[i] || 0;
+              const found = findAssignment(i);
+              
+              if (found) {
+                  const { member, assignment } = found;
+                  juzAssignments.push({
+                      juzNumber: i,
+                      totalAyahs: total,
+                      isAssigned: true,
+                      completedAyahs: assignment.completedAyahs,
+                      percentageCompleted: assignment.percentageCompleted,
+                      assignedTo: {
+                          userId: member.userId,
+                          name: `${member.user.firstName} ${member.user.lastName}`.trim(),
+                          profilePicture: member.user.profilePicture
+                      }
+                  });
+              } else {
+                  juzAssignments.push({
+                      juzNumber: i,
+                      totalAyahs: total,
+                      isAssigned: false,
+                      completedAyahs: 0,
+                      percentageCompleted: 0,
+                      assignedTo: null
+                  });
+              }
+          }
+          
+          groupData.juzAssignments = juzAssignments;
+      }
+
+      return groupData;
+
+    } catch (error) {
+        if (error instanceof ApiError) throw error;
+        console.error('[QURAN_GROUP] Error getting my group details:', error);
+        throw new ApiError(500, 'Failed to retrieve my group details');
     }
   }
 }

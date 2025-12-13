@@ -277,6 +277,11 @@ router.get('/categories',
   asyncHandler(amolController.getAmolCategories)
 );
 
+router.get('/categories/:id',
+  amolRateLimit,
+  asyncHandler(amolController.getAmolCategory)
+);
+
 // Public endpoint to get Amol details
 router.get('/:id',
   amolRateLimit,

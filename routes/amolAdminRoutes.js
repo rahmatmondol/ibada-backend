@@ -10,7 +10,7 @@ const router = express.Router();
 
 const adminRateLimit = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 50,
+  max: 250,
   message: {
     error: 'Too many admin requests, please try again later.',
     code: 'ADMIN_RATE_LIMIT_EXCEEDED'

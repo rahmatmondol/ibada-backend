@@ -69,7 +69,11 @@ class AmolAdminController {
 
   async getAmolCategories(req, res, next) {
     try {
-      const categories = await amolAdminService.getCategories();
+      const { includeChildren } = req.query;
+      const categories = await amolAdminService.getCategories({
+        includeChildren: includeChildren === 'true',
+        onlyRoots: false
+      });
       res.json({ success: true, message: 'Amol categories retrieved successfully', data: { categories } });
     } catch (error) { next(error); }
   }

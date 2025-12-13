@@ -393,6 +393,12 @@ const validateAmolCategory = [
     .isBoolean()
     .withMessage('isActive must be a boolean'),
 
+  body('parentId')
+    .optional({ nullable: true, checkFalsy: true })
+    .trim()
+    .matches(/^c[a-z0-9]{24,}$/)
+    .withMessage('Parent ID must be a valid CUID'),
+
   validateRequest
 ];
 

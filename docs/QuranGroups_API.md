@@ -51,7 +51,15 @@ Disable (ban/reject) a member from the group. They will be removed from the acti
   {
     "success": true,
     "data": {
-      "groups": [...],
+      "groups": [
+        {
+          "id": "...",
+          "name": "...",
+          "adminName": "John Doe",
+          "groupImage": "https://cdn.ibada.app/assets/quran-group-default.png",
+          "members": ...
+        }
+      ],
       "pagination": { ... }
     }
   }
@@ -69,7 +77,15 @@ Get all groups the current user has joined.
   {
     "success": true,
     "data": {
-      "groups": [...],
+      "groups": [
+        {
+          "id": "...",
+          "name": "...",
+          "adminName": "John Doe",
+          "groupImage": "http://localhost:3000/uploads/quran.png",
+          "members": ...
+        }
+      ],
       "pagination": { ... }
     }
   }
@@ -132,14 +148,43 @@ Get details of a specific group, including members and their assignments.
     "data": {
       "id": "...",
       "name": "...",
+      "adminName": "John Doe",
+      "groupImage": "http://localhost:3000/uploads/quran.png",
+      "completedAyahs": 74,
+      "totalAyahs": 6236,
+      "percentageCompleted": 1.19,
+      "juzAssignments": [
+        {
+          "juzNumber": 1,
+          "totalAyahs": 148,
+          "isAssigned": true,
+          "completedAyahs": 74,
+          "percentageCompleted": 50.0,
+          "assignedTo": {
+            "userId": "...",
+            "name": "John Doe",
+            "profilePicture": null
+          }
+        },
+        {
+          "juzNumber": 2,
+          "totalAyahs": 111,
+          "isAssigned": false,
+          "completedAyahs": 0,
+          "percentageCompleted": 0,
+          "assignedTo": null
+        }
+        // ... up to Juz 30
+      ],
       "members": [
         {
           "user": { "firstName": "...", "lastName": "..." },
           "assignments": [ 
             { 
               "juzNumber": 1, 
-              "completedAyahs": 0,
+              "completedAyahs": 74,
               "totalAyahs": 148,
+              "percentageCompleted": 50.0,
               "isCompleted": false
             } 
           ]
@@ -149,7 +194,52 @@ Get details of a specific group, including members and their assignments.
   }
   ```
 
-## 7. Invite User (Admin Only)
+## 7. Get My Group Details (User Specific)
+Get group details focused on the authenticated user's participation, but includes ALL members for context. Similar to `Get Group Details` but strictly requires the user to be a member of the group.
+
+- **Endpoint**: `GET /my/:groupId`
+- **Response**: `200 OK`
+  ```json
+  {
+    "success": true,
+    "data": {
+      "id": "...",
+      "name": "...",
+      "adminName": "John Doe",
+      "groupImage": "http://localhost:3000/uploads/quran.png",
+      "completedAyahs": 74,
+      "totalAyahs": 6236,
+      "percentageCompleted": 1.19,
+      "juzAssignments": [
+        {
+          "juzNumber": 1,
+          "totalAyahs": 148,
+          "isAssigned": true,
+          "completedAyahs": 10,
+          "percentageCompleted": 6.75,
+          "assignedTo": {
+            "userId": "...",
+            "name": "Me User",
+            "profilePicture": null
+          }
+        }
+        // ... up to Juz 30
+      ],
+      "members": [
+        {
+          "user": { "firstName": "Me", "lastName": "User" },
+          "assignments": [ ... ]
+        },
+        {
+          "user": { "firstName": "Other", "lastName": "Member" },
+          "assignments": [ ... ]
+        }
+      ]
+    }
+  }
+  ```
+
+## 8. Invite User (Admin Only)
 Invite a user to join the group.
 
 - **Endpoint**: `POST /:groupId/invite`

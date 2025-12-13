@@ -215,7 +215,10 @@ class AmolController {
    */
   async getAmolCategories(req, res, next) {
     try {
-      const categories = await amolService.getCategories();
+      const { includeChildren } = req.query;
+      const categories = await amolService.getCategories({
+        includeChildren: includeChildren === 'true'
+      });
 
       res.json({
         success: true,

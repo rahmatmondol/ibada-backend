@@ -28,6 +28,12 @@ router.get('/requests/sent',
   asyncHandler(quranGroupController.getUserRequests.bind(quranGroupController))
 );
 
+// Get My Group Details (User Specific)
+router.get('/my/:groupId', 
+  authenticateToken, 
+  asyncHandler(quranGroupController.getMyGroupDetails.bind(quranGroupController))
+);
+
 // Get Group Details
 router.get('/:groupId', 
   authenticateToken, 

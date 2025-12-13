@@ -560,6 +560,11 @@ model AmolCategory {
 
   amols Amol[]
 
+  // Parent Category Relation
+  parentId    String?        @map("parent_id")
+  parent      AmolCategory?  @relation("CategoryHierarchy", fields: [parentId], references: [id], onDelete: SetNull)
+  children    AmolCategory[] @relation("CategoryHierarchy")
+
   @@map("amol_categories")
 }
 

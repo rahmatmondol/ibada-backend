@@ -29,8 +29,9 @@ class QuranGroupController {
    */
   async getGroupDetails(req, res, next) {
     try {
+      const userId = req.user.id; // Optional if not authenticated, but route requires auth.
       const { groupId } = req.params;
-      const group = await quranGroupService.getGroupDetails(groupId);
+      const group = await quranGroupService.getGroupDetails(groupId, userId);
       
       if (!group) {
         throw new ApiError(404, 'Group not found');
@@ -342,6 +343,25 @@ class QuranGroupController {
       res.status(200).json({
         success: true,
         message: 'Member disabled successfully',
+        data: result
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * Get My Group Details
+   */
+  async getMyGroupDetails(req, res, next) {
+    try {
+      const userId = req.user.id;
+      const { groupId } = req.params;
+      
+      const result = await quranGroupService.getMyGroupDetails(userId, groupId);
+      
+      res.status(200).json({
+        success: true,
         data: result
       });
     } catch (error) {

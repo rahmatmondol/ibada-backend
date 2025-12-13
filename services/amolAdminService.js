@@ -11,7 +11,7 @@ class AmolAdminService {
   updateAmol(id, data) { return amolService.updateAmol(id, data); }
   deleteAmol(id) { return amolService.deleteAmol(id); }
 
-  getCategories() { return amolService.getCategories(); }
+  getCategories(options) { return amolService.getCategories(options); }
   getCategory(id) { return amolService.getCategory(id); }
   createCategory(data) { return amolService.createCategory(data); }
   updateCategory(id, data) { return amolService.updateCategory(id, data); }

@@ -782,7 +782,7 @@ class AmolService {
   /**
    * Get all categories
    */
-  async getCategories() {
+  async getCategories({ includeChildren = false, onlyRoots = true } = {}) {
     try {
       // const cacheKey = cacheKeys.amolCategories();
       // const cached = await redisUtils.get(cacheKey);
@@ -791,9 +791,33 @@ class AmolService {
       //   return cached;
       // }
 
+      const where = {
+        isActive: true,
+      };
+
+      if (onlyRoots) {
+        where.parentId = null; // Only fetch root categories by default
+      }
+
+      const include = {
+        parent: true
+      };
+
+      if (includeChildren) {
+        include.children = {
+          where: { isActive: true },
+          include: { // Also include grandchildren if needed, or just one level?
+                     // Usually 1-level deep for "sub categories" is standard unless recursive
+                     // For now, let's keep it 1 level deep as per request
+            children: true
+          }
+        };
+      }
+
       const categories = await prisma.amolCategory.findMany({
-        where: { isActive: true },
-        orderBy: { name: 'asc' }
+        where,
+        orderBy: { name: 'asc' },
+        include
       });
 
       // await redisUtils.set(cacheKey, categories, 3600); // Cache for 1 hour
@@ -810,8 +834,24 @@ class AmolService {
   async getCategory(id) {
     try {
       const category = await prisma.amolCategory.findUnique({
-        where: { id }
+        where: { id },
+        include: {
+          children: {
+            where: { isActive: true },
+            include: {
+              amols: {
+                where: { isActive: true }
+              }
+            }
+          },
+          parent: true
+        }
       });
+
+      if (category && category.children) {
+        category.children = category.children.filter(child => child.amols && child.amols.length > 0);
+      }
+
       return category;
     } catch (error) {
       throw new ApiError(500, 'Failed to fetch category', ErrorCodes.DATABASE_ERROR);
@@ -862,23 +902,24 @@ class AmolService {
       }
 
       // Check if category has associated Amols
-      const amolCount = await prisma.amol.count({
-        where: { categoryId }
-      });
+      // const amolCount = await prisma.amol.count({
+      //   where: { categoryId }
+      // });
 
-      if (amolCount > 0) {
-        throw new ApiError(400, 'Cannot delete category with associated Amols', ErrorCodes.VALIDATION_ERROR);
-      }
+      // if (amolCount > 0) {
+      //   throw new ApiError(400, 'Cannot delete category with associated Amols', ErrorCodes.VALIDATION_ERROR);
+      // }
 
       await prisma.amolCategory.delete({
         where: { id: categoryId }
       });
 
       // clear category cache
-      await redisUtils.del(cacheKeys.amolCategories());
+      // await redisUtils.del(cacheKeys.amolCategories());
 
       return true;
     } catch (error) {
+      console.error('Error in deleteCategory:', error);
       if (error instanceof ApiError) throw error;
       throw new ApiError(500, 'Failed to delete category', ErrorCodes.DATABASE_ERROR);
     }
