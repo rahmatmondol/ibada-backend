@@ -558,14 +558,27 @@ model AmolCategory {
   createdAt   DateTime @default(now()) @map("created_at")
   updatedAt   DateTime @updatedAt @map("updated_at")
 
-  amols Amol[]
-
-  // Parent Category Relation
-  parentId    String?        @map("parent_id")
-  parent      AmolCategory?  @relation("CategoryHierarchy", fields: [parentId], references: [id], onDelete: SetNull)
-  children    AmolCategory[] @relation("CategoryHierarchy")
+  amols         Amol[]
+  subCategories AmolSubCategory[]
 
   @@map("amol_categories")
+}
+
+model AmolSubCategory {
+  id          String   @id @default(cuid())
+  name        String
+  description String?
+  imageUrl    String?  @map("image_url")
+  isActive    Boolean  @default(true) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  categoryId  String       @map("category_id")
+  category    AmolCategory @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+
+  amols       Amol[]
+
+  @@map("amol_sub_categories")
 }
 
 // Amols model
@@ -587,6 +600,8 @@ model Amol {
   updatedAt      DateTime  @updatedAt @map("updated_at")
 
   category         AmolCategory        @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  subCategoryId    String?             @map("sub_category_id")
+  subCategory      AmolSubCategory?    @relation(fields: [subCategoryId], references: [id], onDelete: SetNull)
   creator          User                @relation("AmolCreator", fields: [createdBy], references: [id])
   userAmols        UserAmol[]
   amolGroups       AmolGroup[]

@@ -101,6 +101,48 @@ router.get('/categories/:id',
   asyncHandler(amolAdminController.getAmolCategory)
 );
 
+// Subcategory routes
+router.post('/subcategories',
+  authenticateToken,
+  requireAdmin,
+  uploadAmolImage,
+  handleUploadError,
+  validateAmolCategory, // Reusing validation as fields are similar
+  adminRateLimit,
+  asyncHandler(amolAdminController.createAmolSubCategory)
+);
+
+router.put('/subcategories/:id',
+  authenticateToken,
+  requireAdmin,
+  uploadAmolImage,
+  handleUploadError,
+  validateAmolCategory,
+  adminRateLimit,
+  asyncHandler(amolAdminController.updateAmolSubCategory)
+);
+
+router.delete('/subcategories/:id',
+  authenticateToken,
+  requireAdmin,
+  adminRateLimit,
+  asyncHandler(amolAdminController.deleteAmolSubCategory)
+);
+
+router.get('/categories/:categoryId/subcategories',
+  authenticateToken,
+  requireAdmin,
+  adminRateLimit,
+  asyncHandler(amolAdminController.getAmolSubCategories)
+);
+
+router.get('/subcategories',
+  authenticateToken,
+  requireAdmin,
+  adminRateLimit,
+  asyncHandler(amolAdminController.getAllAmolSubCategories)
+);
+
 router.post('/amols/:id/juz-selection',
   authenticateToken,
   requireAdmin,

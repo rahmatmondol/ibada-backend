@@ -12,10 +12,15 @@ class AmolAdminService {
   deleteAmol(id) { return amolService.deleteAmol(id); }
 
   getCategories(options) { return amolService.getCategories(options); }
+  getSubCategories(categoryId) { return amolService.getSubCategories(categoryId); }
+  getAllSubCategories() { return amolService.getAllSubCategories(); }
   getCategory(id) { return amolService.getCategory(id); }
   createCategory(data) { return amolService.createCategory(data); }
+  createSubCategory(data) { return amolService.createSubCategory(data); }
   updateCategory(id, data) { return amolService.updateCategory(id, data); }
+  updateSubCategory(id, data) { return amolService.updateSubCategory(id, data); }
   deleteCategory(id) { return amolService.deleteCategory(id); }
+  deleteSubCategory(id) { return amolService.deleteSubCategory(id); }
 
   setJuzSelection(amolId, juzNumber) { return amolService.setJuzSelection(amolId, juzNumber); }
   getJuzSelection(amolId) { return amolService.getJuzSelection(amolId); }

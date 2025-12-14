@@ -107,16 +107,15 @@ class AmolService {
           },
           _count: {
             select: {
-              userAmols: true
+              userAmols: true,
             }
           },
           wishlistItems: {
             where: {
-              amolId: amolId
+              amolId: amolId,
+              userId: userId
             },
-            select: {
-              id: true
-            }
+
           },
           juzSelections: {
             select: {
@@ -182,7 +181,7 @@ class AmolService {
         }
       });
 
-      const hasQuran = (amol.juzSelections && amol.juzSelections.length > 0) || (amol.quranSelections && amol.quranSelections.length > 0);
+      const hasQuran = (amol.amolType === 'quran');
       let juzs = undefined;
       if (hasQuran) {
         juzs = await prisma.quranJuz.findMany({
@@ -660,6 +659,9 @@ class AmolService {
         imageUrl: amol.imageUrl ? generateImageUrl(amol.imageUrl) : null
       };
     } catch (error) {
+      if (error.code === 'P2003') { // Foreign key constraint failed
+         throw new ApiError(400, 'Invalid categoryId or subCategoryId provided', ErrorCodes.VALIDATION_ERROR);
+      }
       throw new ApiError(500, 'Failed to create Amol', ErrorCodes.DATABASE_ERROR);
     }
   }
@@ -715,7 +717,7 @@ class AmolService {
       // If user explicitly provides canGroup in update, it will be in 'data'.
       // If not provided, we might want to default it based on type?
       // For now, just let it be passed through via `...data` in `updatePayload`.
-      
+
       const updatePayload = {
         ...data,
         ...(type && { amolType: type }),
@@ -782,35 +784,17 @@ class AmolService {
   /**
    * Get all categories
    */
-  async getCategories({ includeChildren = false, onlyRoots = true } = {}) {
+  async getCategories({ includeChildren = false } = {}) {
     try {
-      // const cacheKey = cacheKeys.amolCategories();
-      // const cached = await redisUtils.get(cacheKey);
-
-      // if (cached) {
-      //   return cached;
-      // }
-
       const where = {
         isActive: true,
       };
 
-      if (onlyRoots) {
-        where.parentId = null; // Only fetch root categories by default
-      }
-
-      const include = {
-        parent: true
-      };
+      const include = {};
 
       if (includeChildren) {
-        include.children = {
-          where: { isActive: true },
-          include: { // Also include grandchildren if needed, or just one level?
-                     // Usually 1-level deep for "sub categories" is standard unless recursive
-                     // For now, let's keep it 1 level deep as per request
-            children: true
-          }
+        include.subCategories = {
+          where: { isActive: true }
         };
       }
 
@@ -820,7 +804,6 @@ class AmolService {
         include
       });
 
-      // await redisUtils.set(cacheKey, categories, 3600); // Cache for 1 hour
       return categories;
     } catch (error) {
       console.error('Error fetching categories:', error);
@@ -836,21 +819,20 @@ class AmolService {
       const category = await prisma.amolCategory.findUnique({
         where: { id },
         include: {
-          children: {
+          subCategories: {
             where: { isActive: true },
             include: {
               amols: {
                 where: { isActive: true }
               }
             }
-          },
-          parent: true
+          }
         }
       });
 
-      if (category && category.children) {
-        category.children = category.children.filter(child => child.amols && child.amols.length > 0);
-      }
+      // if (category && category.subCategories) {
+      //   category.subCategories = category.subCategories.filter(child => child.amols && child.amols.length > 0);
+      // }
 
       return category;
     } catch (error) {
@@ -861,6 +843,77 @@ class AmolService {
   /**
    * Create new category
    */
+  async getSubCategories(categoryId) {
+    try {
+      const subCategories = await prisma.amolSubCategory.findMany({
+        where: {
+          categoryId,
+          isActive: true
+        },
+        orderBy: { name: 'asc' }
+      });
+      return subCategories;
+    } catch (error) {
+      throw new ApiError(500, 'Failed to fetch subcategories', ErrorCodes.DATABASE_ERROR);
+    }
+  }
+
+  /**
+   * Get subcategory by ID
+   */
+  async getSubCategory(id) {
+    try {
+      const subCategory = await prisma.amolSubCategory.findUnique({
+        where: { id },
+        include: {
+          amols: {
+            where: { isActive: true }
+          }
+        }
+      });
+      return subCategory;
+    } catch (error) {
+      throw new ApiError(500, 'Failed to fetch subcategory', ErrorCodes.DATABASE_ERROR);
+    }
+  }
+
+  /**
+   * Get all subcategories
+   */
+  async getAllSubCategories() {
+    try {
+      const subCategories = await prisma.amolSubCategory.findMany({
+        where: { isActive: true },
+        orderBy: { name: 'asc' },
+        include: {
+          category: {
+            select: { name: true }
+          }
+        }
+      });
+      return subCategories;
+    } catch (error) {
+      throw new ApiError(500, 'Failed to fetch all subcategories', ErrorCodes.DATABASE_ERROR);
+    }
+  }
+
+  /**
+   * Create new subcategory
+   */
+  async createSubCategory(data) {
+    try {
+      const subCategory = await prisma.amolSubCategory.create({
+        data
+      });
+      return subCategory;
+    } catch (error) {
+      if (error.code === 'P2003') { // Foreign key constraint failed
+         throw new ApiError(400, 'Invalid categoryId provided', ErrorCodes.VALIDATION_ERROR);
+      }
+      throw new ApiError(500, 'Failed to create subcategory', ErrorCodes.DATABASE_ERROR);
+    }
+  }
+
   async createCategory(categoryData) {
     try {
       const category = await prisma.amolCategory.create({
@@ -887,6 +940,18 @@ class AmolService {
     }
   }
 
+  async updateSubCategory(id, data) {
+    try {
+      const subCategory = await prisma.amolSubCategory.update({
+        where: { id },
+        data
+      });
+      return subCategory;
+    } catch (error) {
+      throw new ApiError(500, 'Failed to update subcategory', ErrorCodes.DATABASE_ERROR);
+    }
+  }
+
   /**
    * Delete category
    */
@@ -901,15 +966,6 @@ class AmolService {
         throw new ApiError(404, 'Category not found', ErrorCodes.NOT_FOUND);
       }
 
-      // Check if category has associated Amols
-      // const amolCount = await prisma.amol.count({
-      //   where: { categoryId }
-      // });
-
-      // if (amolCount > 0) {
-      //   throw new ApiError(400, 'Cannot delete category with associated Amols', ErrorCodes.VALIDATION_ERROR);
-      // }
-
       await prisma.amolCategory.delete({
         where: { id: categoryId }
       });
@@ -922,6 +978,17 @@ class AmolService {
       console.error('Error in deleteCategory:', error);
       if (error instanceof ApiError) throw error;
       throw new ApiError(500, 'Failed to delete category', ErrorCodes.DATABASE_ERROR);
+    }
+  }
+
+  async deleteSubCategory(id) {
+    try {
+      await prisma.amolSubCategory.delete({
+        where: { id }
+      });
+      return true;
+    } catch (error) {
+      throw new ApiError(500, 'Failed to delete subcategory', ErrorCodes.DATABASE_ERROR);
     }
   }
 
@@ -1797,7 +1864,7 @@ class AmolService {
    * Get user's prayer times for today
    */
   async getUserPrayerTimes(userId, options = {}) {
-    const { date = new Date().toISOString().split('T')[0] } = options;
+    const { date = new Date().toISOString().split('T')[0], latitude, longitude } = options;
 
     // Get user's location from profile
     const user = await prisma.user.findUnique({
@@ -1809,9 +1876,9 @@ class AmolService {
       }
     });
 
-    if (!user || !user.locationCity || !user.locationCountry) {
-      throw new ApiError(400, 'User location not set. Please update your profile with city and country information.');
-    }
+    // if (!user || !user.locationCity || !user.locationCountry) {
+    //   throw new ApiError(400, 'User location not set. Please update your profile with city and country information.');
+    // }
 
     // Use the existing prayer service to get prayer times
     const prayerService = require('./prayerService');
@@ -1819,15 +1886,21 @@ class AmolService {
     // For now, we'll use a geocoding approach or default coordinates based on city/country
     // This is a simplified approach - in production you'd want to geocode the city/country
     const prayerTimes = await prayerService.getPrayerTimes({
+      latitude,
+      longitude,
       city: user.locationCity,
       country: user.locationCountry,
       date,
       method: 'MWL',
       userId,
-      timezone: user.timezone
+      timezone: user.timezone,
     });
 
-    return prayerTimes;
+    return {
+      ...prayerTimes,
+      locationCity: user?.locationCity,
+      locationCountry: user?.locationCountry
+    };
   }
 
   /**

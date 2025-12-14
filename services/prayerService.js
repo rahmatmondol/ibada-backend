@@ -57,33 +57,87 @@ class PrayerService {
    * Calculate prayer times for given location and date
    */
   async calculatePrayerTimes(latitude, longitude, date, method = 'MWL') {
-    // This is a simplified prayer time calculation
-    // In a real implementation, you would use a proper Islamic prayer time library
-    
-    const baseDate = new Date(date);
-    
-    // Simplified prayer times (would use proper calculation in real app)
-    const prayerTimes = {
-      fajr: new Date(baseDate.getTime() + 5.5 * 60 * 60 * 1000), // 5:30 AM
-      sunrise: new Date(baseDate.getTime() + 6.75 * 60 * 60 * 1000), // 6:45 AM
-      dhuhr: new Date(baseDate.getTime() + 12.25 * 60 * 60 * 1000), // 12:15 PM
-      asr: new Date(baseDate.getTime() + 15.5 * 60 * 60 * 1000), // 3:30 PM
-      maghrib: new Date(baseDate.getTime() + 18 * 60 * 60 * 1000), // 6:00 PM
-      isha: new Date(baseDate.getTime() + 19.5 * 60 * 60 * 1000), // 7:30 PM
-    };
-    
-    return {
-      date: baseDate,
-      fajrTime: prayerTimes.fajr,
-      sunriseTime: prayerTimes.sunrise,
-      dhuhrTime: prayerTimes.dhuhr,
-      asrTime: prayerTimes.asr,
-      maghribTime: prayerTimes.maghrib,
-      ishaTime: prayerTimes.isha,
-      calculationMethod: method,
-      latitude,
-      longitude
-    };
+    try {
+      // Map method codes to Aladhan API method IDs
+      const methodMap = {
+        'MWL': 3,
+        'ISNA': 2,
+        'EGYPT': 5,
+        'MAKKAH': 4,
+        'KARACHI': 1,
+        'TEHRAN': 7,
+        'JAFARI': 0
+      };
+
+      const methodId = methodMap[method.toUpperCase()] || 3; // Default to MWL
+      const dateObj = new Date(date);
+      const formattedDate = `${dateObj.getDate()}-${dateObj.getMonth() + 1}-${dateObj.getFullYear()}`;
+      
+      const apiUrl = `http://api.aladhan.com/v1/timings/${formattedDate}?latitude=${latitude}&longitude=${longitude}&method=${methodId}`;
+      
+      const response = await fetch(apiUrl);
+      
+      if (!response.ok) {
+        throw new Error(`Aladhan API failed with status ${response.status}`);
+      }
+
+      const data = await response.json();
+      
+      if (!data.code || data.code !== 200) {
+        throw new Error('Aladhan API returned error');
+      }
+
+      const timings = data.data.timings;
+
+      // Helper to create Date object from time string "HH:mm"
+      const createDateTime = (timeStr) => {
+        // Handle "HH:mm (EST)" format if present, though API usually returns "HH:mm"
+        const cleanTime = timeStr.split(' ')[0]; 
+        const [hours, minutes] = cleanTime.split(':');
+        const d = new Date(date);
+        d.setHours(parseInt(hours), parseInt(minutes), 0, 0);
+        return d;
+      };
+
+      return {
+        date: dateObj,
+        fajrTime: createDateTime(timings.Fajr),
+        sunriseTime: createDateTime(timings.Sunrise),
+        dhuhrTime: createDateTime(timings.Dhuhr),
+        asrTime: createDateTime(timings.Asr),
+        maghribTime: createDateTime(timings.Maghrib),
+        ishaTime: createDateTime(timings.Isha),
+        calculationMethod: method,
+        latitude,
+        longitude
+      };
+    } catch (error) {
+      console.error('[WARN] Failed to fetch real prayer times, falling back to calculation:', error.message);
+      
+      // Fallback to simplified calculation
+      const baseDate = new Date(date);
+      const prayerTimes = {
+        fajr: new Date(baseDate.getTime() + 5.5 * 60 * 60 * 1000), // 5:30 AM
+        sunrise: new Date(baseDate.getTime() + 6.75 * 60 * 60 * 1000), // 6:45 AM
+        dhuhr: new Date(baseDate.getTime() + 12.25 * 60 * 60 * 1000), // 12:15 PM
+        asr: new Date(baseDate.getTime() + 15.5 * 60 * 60 * 1000), // 3:30 PM
+        maghrib: new Date(baseDate.getTime() + 18 * 60 * 60 * 1000), // 6:00 PM
+        isha: new Date(baseDate.getTime() + 19.5 * 60 * 60 * 1000), // 7:30 PM
+      };
+      
+      return {
+        date: baseDate,
+        fajrTime: prayerTimes.fajr,
+        sunriseTime: prayerTimes.sunrise,
+        dhuhrTime: prayerTimes.dhuhr,
+        asrTime: prayerTimes.asr,
+        maghribTime: prayerTimes.maghrib,
+        ishaTime: prayerTimes.isha,
+        calculationMethod: method,
+        latitude,
+        longitude
+      };
+    }
   }
 
   /**

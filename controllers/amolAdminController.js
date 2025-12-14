@@ -31,11 +31,11 @@ class AmolAdminController {
 
   async createAmol(req, res, next) {
     try {
-      const { type, difficulty, ...validAmolData } = req.body;
+      const { amolType, difficulty, ...validAmolData } = req.body;
       const createdBy = req.user.id;
       const amolData = {
         ...validAmolData,
-        amolType: type || 'one_time',
+        amolType: amolType || 'one_time',
         targetCount: parseInt(validAmolData.targetCount),
         rewardPoints: parseInt(validAmolData.rewardPoints)
       };
@@ -114,6 +114,70 @@ class AmolAdminController {
       const { id } = req.params;
       await amolAdminService.deleteCategory(id);
       res.json({ success: true, message: 'Amol category deleted successfully' });
+    } catch (error) { next(error); }
+  }
+
+  async getAmolSubCategories(req, res, next) {
+    try {
+      const { categoryId } = req.params;
+      const subCategories = await amolAdminService.getSubCategories(categoryId);
+      res.json({ success: true, message: 'Subcategories retrieved successfully', data: { subCategories } });
+    } catch (error) { next(error); }
+  }
+
+  async getAllAmolSubCategories(req, res, next) {
+    try {
+      const subCategories = await amolAdminService.getAllSubCategories();
+      res.json({ success: true, message: 'All subcategories retrieved successfully', data: { subCategories } });
+    } catch (error) { next(error); }
+  }
+
+  async createAmolSubCategory(req, res, next) {
+    try {
+      const subCategoryData = req.body;
+      if (req.file) {
+        subCategoryData.imageUrl = generateImageUrl(req.file.filename, 'amol');
+      }
+
+      // Convert isActive to boolean if it's a string
+      if (typeof subCategoryData.isActive === 'string') {
+        subCategoryData.isActive = subCategoryData.isActive === 'true';
+      }
+
+      // Rename parentId to categoryId if needed (client might send parentId)
+      if (subCategoryData.parentId && !subCategoryData.categoryId) {
+        subCategoryData.categoryId = subCategoryData.parentId;
+        delete subCategoryData.parentId;
+      }
+
+      const subCategory = await amolAdminService.createSubCategory(subCategoryData);
+      res.status(201).json({ success: true, message: 'Subcategory created successfully', data: subCategory });
+    } catch (error) { next(error); }
+  }
+
+  async updateAmolSubCategory(req, res, next) {
+    try {
+      const { id } = req.params;
+      const updateData = req.body;
+      if (req.file) {
+        updateData.imageUrl = generateImageUrl(req.file.filename, 'amol');
+      }
+
+      // Convert isActive to boolean if it's a string
+      if (typeof updateData.isActive === 'string') {
+        updateData.isActive = updateData.isActive === 'true';
+      }
+
+      const subCategory = await amolAdminService.updateSubCategory(id, updateData);
+      res.json({ success: true, message: 'Subcategory updated successfully', data: subCategory });
+    } catch (error) { next(error); }
+  }
+
+  async deleteAmolSubCategory(req, res, next) {
+    try {
+      const { id } = req.params;
+      await amolAdminService.deleteSubCategory(id);
+      res.json({ success: true, message: 'Subcategory deleted successfully' });
     } catch (error) { next(error); }
   }
 

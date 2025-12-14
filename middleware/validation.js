@@ -330,6 +330,13 @@ const validateAmol = [
     .matches(/^c[a-z0-9]{24,}$/)
     .withMessage('Category ID must be a valid CUID'),
 
+  body('subCategoryId')
+    .optional()
+    .trim()
+    .isLength({ min: 20, max: 30 })
+    .matches(/^c[a-z0-9]{24,}$/)
+    .withMessage('Subcategory ID must be a valid CUID'),
+
   body('targetCount')
     .optional()
     .isInt({ min: 1, max: 1000000 })
@@ -342,8 +349,8 @@ const validateAmol = [
 
   body('amolType')
     .optional()
-    .isIn(['quran', 'dhikr', 'prayer','duas'])
-    .withMessage('Amol type must be one of: quran, dhikr, prayer, duas'),  
+    .isIn(['quran', 'dhikr', 'prayer', 'duas', 'one_time'])
+    .withMessage('Amol type must be one of: quran, dhikr, prayer, duas, one_time'),  
 
   body('targetUnit')
     .optional()

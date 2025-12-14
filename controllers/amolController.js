@@ -252,6 +252,42 @@ class AmolController {
   }
 
   /**
+   * Get Amol subcategory
+   */
+  async getAmolSubCategory(req, res, next) {
+    try {
+      const { id } = req.params;
+
+      const subCategory = await amolService.getSubCategory(id);
+
+      res.json({
+        success: true,
+        message: 'Amol subcategory retrieved successfully',
+        data: subCategory
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * Get all subcategories
+   */
+  async getAllSubCategories(req, res, next) {
+    try {
+      const subCategories = await amolService.getAllSubCategories();
+
+      res.json({
+        success: true,
+        message: 'All subcategories retrieved successfully',
+        data: { subCategories }
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
    * Create a new Amol category (Admin)
    */
   async createAmolCategory(req, res, next) {
@@ -678,9 +714,17 @@ class AmolController {
   async getUserPrayerTimes(req, res, next) {
     try {
       const userId = req.user.id;
-      const { date } = req.query;
+      const { date, latitude, longitude, Latitude, Longitude } = req.query;
 
-      const prayerTimes = await amolService.getUserPrayerTimes(userId, { date });
+      // Handle case variations for coordinates
+      const finalLat = latitude || Latitude;
+      const finalLng = longitude || Longitude;
+
+      const prayerTimes = await amolService.getUserPrayerTimes(userId, { 
+        date,
+        latitude: finalLat ? parseFloat(finalLat) : undefined,
+        longitude: finalLng ? parseFloat(finalLng) : undefined
+      });
 
       res.json({
         success: true,
