@@ -430,7 +430,8 @@ class AmolController {
     try {
       const { id } = req.params;
       const userId = req.user.id;
-      const { completionData } = req.body;
+      // Support both direct body and nested completionData
+      const completionData = req.body.completionData || req.body;
 
       const completion = await amolService.markCompletion(userId, id, completionData);
 

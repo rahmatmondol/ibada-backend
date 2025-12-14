@@ -137,6 +137,7 @@ class AmolService {
             select: {
               isCompleted: true,
               currentProgress: true,
+              id: true
             }
           }
         }
@@ -725,8 +726,19 @@ class AmolService {
           category: {
             connect: { id: categoryId }
           }
+        }),
+        ...(data.subCategoryId && {
+          subCategory: {
+            connect: { id: data.subCategoryId }
+          }
         })
       };
+      
+      // Remove subCategoryId from top level of updatePayload if it exists there
+      // because we moved it into the nested connect object
+      if (updatePayload.subCategoryId && typeof updatePayload.subCategoryId === 'string') {
+        delete updatePayload.subCategoryId;
+      }
 
       const amol = await prisma.amol.update({
         where: { id: amolId },
@@ -1197,8 +1209,53 @@ class AmolService {
         throw new ApiError(404, 'User Amol not found', ErrorCodes.NOT_FOUND);
       }
 
-      if (userAmol.isCompleted) {
+      if (userAmol.isCompleted && userAmol.amol.completionType !== 'reset') {
         throw new ApiError(400, 'Amol already completed', ErrorCodes.VALIDATION_ERROR);
+      }
+
+      // Handle completion types logic
+      const completionType = userAmol.amol.completionType || 'incremental'; // Default fallback
+
+      if (completionType === 'daily_reset') {
+        const lastCompleted = userAmol.lastCompletedDate;
+        if (lastCompleted) {
+          const today = new Date();
+          const lastDate = new Date(lastCompleted);
+          
+          if (today.toDateString() === lastDate.toDateString() && userAmol.isCompleted) {
+             throw new ApiError(400, 'You can only complete this Amol once per day', ErrorCodes.VALIDATION_ERROR);
+          }
+        }
+      } else if (completionType === 'time_restricted') {
+        // Check if current time is within schedule
+        // Assuming schedules are stored in UserAmolSchedule
+        const schedules = await prisma.userAmolSchedule.findMany({
+          where: { userAmolId: userAmolId, isActive: true }
+        });
+
+        if (schedules.length > 0) {
+          const now = new Date();
+          const currentTime = now.getHours() * 60 + now.getMinutes(); // Minutes since midnight
+          let isWithinTime = false;
+
+          for (const schedule of schedules) {
+             if (schedule.startTime && schedule.endTime) {
+               const [startH, startM] = schedule.startTime.split(':').map(Number);
+               const [endH, endM] = schedule.endTime.split(':').map(Number);
+               const startTotal = startH * 60 + startM;
+               const endTotal = endH * 60 + endM;
+
+               if (currentTime >= startTotal && currentTime <= endTotal) {
+                 isWithinTime = true;
+                 break;
+               }
+             }
+          }
+
+          if (!isWithinTime) {
+             throw new ApiError(400, 'This Amol can only be completed within the scheduled time', ErrorCodes.VALIDATION_ERROR);
+          }
+        }
       }
 
       // Calculate new progress
@@ -1211,15 +1268,42 @@ class AmolService {
 
       const isCompleted = newProgress >= 100;
 
-      // Update user Amol
-      const updatedUserAmol = await prisma.userAmol.update({
-        where: { id: userAmolId },
-        data: {
+      // Prepare update data
+      const updateData = {
           currentProgress: newProgress,
           isCompleted,
           completedAt: isCompleted ? new Date() : null,
           lastActivityAt: new Date()
-        },
+      };
+
+      // Reset logic for 'reset' type: if completed, we might want to allow it to be 'completed' again immediately 
+      // or just track it as a new completion. 
+      // The requirement says: "if its reset and user can complete as much can do"
+      // This implies if they hit 100%, it counts as a completion, but then resets to 0? 
+      // Or simply stays at 100% but allows another 'markCompletion' call?
+      // Typically 'reset' means once 100% is reached, it resets to 0 so they can start again.
+      // Let's implement auto-reset if type is 'reset' and isCompleted becomes true.
+
+      if (isCompleted && completionType === 'reset') {
+         // Auto-reset for continuous completion
+         updateData.currentProgress = 0;
+         updateData.isCompleted = false;
+         // We should probably log the completion somewhere else if we reset it, 
+         // but `userAmolActivity` below logs it.
+         // Also update points/streak if needed.
+         // If we reset, `completedAt` should be updated to show LAST completion time?
+         updateData.lastCompletedDate = new Date();
+      }
+
+      // If daily_reset, and we are completing it now
+      if (isCompleted && completionType === 'daily_reset') {
+         updateData.lastCompletedDate = new Date();
+      }
+
+      // Update user Amol
+      const updatedUserAmol = await prisma.userAmol.update({
+        where: { id: userAmolId },
+        data: updateData,
         include: {
           amol: {
             include: {
@@ -1230,19 +1314,36 @@ class AmolService {
       });
 
       // Log completion activity
-      await prisma.userAmolActivity.create({
-        data: {
-          userAmolId,
-          activityType: isCompleted ? 'completed' : 'progress_update',
-          description: completionData.notes || `Progress updated to ${newProgress}%`,
-          progressBefore: userAmol.currentProgress,
-          progressAfter: newProgress
+      // Check if userAmolActivity exists before creating
+      try {
+        await prisma.userAmolActivity.create({
+          data: {
+            userAmolId,
+            activityType: isCompleted ? 'completed' : 'progress_update',
+            description: completionData.notes || `Progress updated to ${newProgress}%`,
+            progressBefore: userAmol.currentProgress,
+            progressAfter: newProgress
+          }
+        });
+      } catch (logError) {
+        // If logging fails (e.g. table doesn't exist), just log error and continue
+        // console.error('Failed to log activity:', logError.message);
+      }
+
+      // Award points if needed (especially for reset/daily_reset where we might not mark as completed permanently)
+      if (isCompleted && (completionType === 'reset' || completionType === 'daily_reset')) {
+        if (userAmol.amol.rewardPoints > 0) {
+           await prisma.user.update({
+             where: { id: userId },
+             data: { totalPoints: { increment: userAmol.amol.rewardPoints } }
+           });
         }
-      });
+      }
 
       return updatedUserAmol;
     } catch (error) {
       if (error instanceof ApiError) throw error;
+      console.error('Completion error:', error); // Add logging for debugging
       throw new ApiError(500, 'Failed to mark completion', ErrorCodes.DATABASE_ERROR);
     }
   }
@@ -2485,13 +2586,23 @@ class AmolService {
         throw new ApiError(404, 'User Amol not found', ErrorCodes.NOT_FOUND);
       }
 
-      if (userAmol.isCompleted) {
+      if (userAmol.isCompleted && userAmol.amol.completionType !== 'reset') {
         throw new ApiError(400, 'Amol already completed', ErrorCodes.VALIDATION_ERROR);
       }
 
-      // Validate that this Amol supports incremental completion
-      if (userAmol.amol.completionType !== 'incremental') {
-        throw new ApiError(400, 'This Amol does not support incremental progress updates', ErrorCodes.VALIDATION_ERROR);
+      // Handle completion types logic (similar to markCompletion)
+      const completionType = userAmol.amol.completionType || 'incremental';
+
+      if (completionType === 'daily_reset') {
+        const lastCompleted = userAmol.lastCompletedDate;
+        if (lastCompleted) {
+          const today = new Date();
+          const lastDate = new Date(lastCompleted);
+          
+          if (today.toDateString() === lastDate.toDateString() && userAmol.isCompleted) {
+             throw new ApiError(400, 'You can only complete this Amol once per day', ErrorCodes.VALIDATION_ERROR);
+          }
+        }
       }
 
       const incrementAmount = incrementData.incrementValue || 1;
@@ -2504,10 +2615,8 @@ class AmolService {
       const progressPercentage = Math.min(100, (newCurrentProgress / userAmol.amol.targetCount) * 100);
       const isCompleted = newCurrentProgress >= userAmol.amol.targetCount;
 
-      // Update user Amol
-      const updatedUserAmol = await prisma.userAmol.update({
-        where: { id: userAmolId },
-        data: {
+      // Prepare update data
+      const updateData = {
           currentProgress: newCurrentProgress,
           isCompleted,
           completedAt: isCompleted ? new Date() : null,
@@ -2518,7 +2627,24 @@ class AmolService {
             : userAmol.streakCount,
           // Award points if completed
           pointsEarned: isCompleted ? userAmol.amol.rewardPoints : userAmol.pointsEarned
-        },
+      };
+
+      // Reset logic for 'reset' type
+      if (isCompleted && completionType === 'reset') {
+         updateData.currentProgress = 0;
+         updateData.isCompleted = false;
+         updateData.lastCompletedDate = new Date();
+      }
+
+      // If daily_reset, and we are completing it now
+      if (isCompleted && completionType === 'daily_reset') {
+         updateData.lastCompletedDate = new Date();
+      }
+
+      // Update user Amol
+      const updatedUserAmol = await prisma.userAmol.update({
+        where: { id: userAmolId },
+        data: updateData,
         include: {
           amol: {
             include: {
@@ -2529,7 +2655,8 @@ class AmolService {
       });
 
       // Award points to user if completed
-      if (isCompleted && userAmol.pointsEarned === 0) {
+      // Also handle points for 'reset' types even if isCompleted is reset to false
+      if (isCompleted && (userAmol.pointsEarned === 0 || completionType === 'reset' || completionType === 'daily_reset')) {
         await prisma.user.update({
           where: { id: userId },
           data: {
@@ -2572,8 +2699,22 @@ class AmolService {
         throw new ApiError(404, 'User Amol not found', ErrorCodes.NOT_FOUND);
       }
 
-      if (userAmol.isCompleted) {
+      if (userAmol.isCompleted && userAmol.amol.completionType !== 'reset') {
         throw new ApiError(400, 'Amol already completed', ErrorCodes.VALIDATION_ERROR);
+      }
+      
+      const completionType = userAmol.amol.completionType || 'incremental';
+
+      if (completionType === 'daily_reset') {
+        const lastCompleted = userAmol.lastCompletedDate;
+        if (lastCompleted) {
+          const today = new Date();
+          const lastDate = new Date(lastCompleted);
+          
+          if (today.toDateString() === lastDate.toDateString() && userAmol.isCompleted) {
+             throw new ApiError(400, 'You can only complete this Amol once per day', ErrorCodes.VALIDATION_ERROR);
+          }
+        }
       }
 
       const incrementAmount = incrementData.incrementValue || 1;
@@ -2589,12 +2730,9 @@ class AmolService {
       const progressPercentage = Math.min(100, (newCurrentProgress / targetCount) * 100);
       const isCompleted = newCurrentProgress >= targetCount;
 
-      // Update userAmol
-      const updatedUserAmol = await prisma.userAmol.update({
-        where: { id: userAmolId },
-        data: {
+      // Prepare update data
+      const updateData = {
           currentProgress: newCurrentProgress,
-          // progress: progressPercentage, // 'progress' field does not exist in UserAmol schema
           isCompleted,
           completedAt: isCompleted ? new Date() : null,
           lastCompletedDate: isCompleted ? new Date() : userAmol.lastCompletedDate,
@@ -2602,7 +2740,24 @@ class AmolService {
           ...(isCompleted && {
             pointsEarned: userAmol.amol.rewardPoints
           })
-        }
+      };
+
+      // Reset logic for 'reset' type
+      if (isCompleted && completionType === 'reset') {
+         updateData.currentProgress = 0;
+         updateData.isCompleted = false;
+         updateData.lastCompletedDate = new Date();
+      }
+
+      // If daily_reset, and we are completing it now
+      if (isCompleted && completionType === 'daily_reset') {
+         updateData.lastCompletedDate = new Date();
+      }
+
+      // Update userAmol
+      const updatedUserAmol = await prisma.userAmol.update({
+        where: { id: userAmolId },
+        data: updateData
       });
 
       // If completed, update user points

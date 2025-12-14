@@ -359,8 +359,8 @@ const validateAmol = [
 
   body('completionType')
     .optional()
-    .isIn(['incremental', 'daily_reset', 'time_restricted', 'read'])
-    .withMessage('Completion type must be one of: incremental, daily_reset, time_restricted, read'),
+    .isIn(['incremental', 'reset', 'daily_reset', 'time_restricted', 'read'])
+    .withMessage('Completion type must be one of: incremental, reset, daily_reset, time_restricted, read'),
 
   body('isActive')
     .optional()
