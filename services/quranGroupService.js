@@ -356,13 +356,19 @@ class QuranGroupService {
         if (!group) throw new ApiError(404, 'Group not found');
         
         const requester = group.members.find(m => m.userId === requesterId);
-        if (!requester || requester.role !== 'ADMIN') {
-            throw new ApiError(403, 'Only admin can assign Juzs');
-        }
+        if (!requester) throw new ApiError(403, 'You are not a member of this group');
 
         // Validate target member belongs to group
         const targetMember = group.members.find(m => m.id === targetMemberId);
         if (!targetMember) throw new ApiError(404, 'Member not found in group');
+
+        // Permission check: Admin can assign to anyone; Member can only assign to themselves
+        const isSelf = requester.id === targetMemberId;
+        const isAdmin = requester.role === 'ADMIN';
+
+        if (!isAdmin && !isSelf) {
+            throw new ApiError(403, 'Only admins can assign Juzs to other members');
+        }
 
         // Check if Juzs are already assigned to someone else in the group?
         // Ideally yes, but maybe overlaps are allowed? Usually not for completion groups.
@@ -421,17 +427,69 @@ class QuranGroupService {
   }
 
   /**
-   * Remove Assignment (Admin Only)
+   * Leave Juz (Member leaves assigned Juz)
+   */
+  async leaveJuz(userId, groupId, juzNumber) {
+    try {
+      const group = await prisma.quranGroup.findUnique({
+          where: { id: groupId },
+          include: { members: true }
+      });
+
+      if (!group) throw new ApiError(404, 'Group not found');
+
+      // Verify user is a member
+      const member = group.members.find(m => m.userId === userId);
+      if (!member) {
+          throw new ApiError(403, 'You are not a member of this group');
+      }
+
+      // Find assignment for this member and juz
+      const assignment = await prisma.quranGroupAssignment.findUnique({
+          where: { memberId_juzNumber: { memberId: member.id, juzNumber } }
+      });
+
+      if (!assignment) {
+          throw new ApiError(404, 'You do not have this Juz assigned');
+      }
+
+      // Delete assignment
+      await prisma.quranGroupAssignment.delete({
+          where: { id: assignment.id }
+      });
+
+      return { message: `Successfully left Juz ${juzNumber}` };
+    } catch (error) {
+      if (error instanceof ApiError) throw error;
+      console.error('[QURAN_GROUP] Error leaving Juz:', error);
+      throw new ApiError(500, 'Failed to leave Juz');
+    }
+  }
+
+  /**
+   * Remove Assignment
    */
   async removeAssignment(requesterId, groupId, targetMemberId, juzNumber) {
     try {
-      // Verify Admin
-      const requesterMember = await prisma.quranGroupMember.findUnique({
-          where: { groupId_userId: { groupId, userId: requesterId } }
+      const group = await prisma.quranGroup.findUnique({
+          where: { id: groupId },
+          include: { members: true }
       });
-      
-      if (!requesterMember || requesterMember.role !== 'ADMIN') {
-          throw new ApiError(403, 'Not authorized');
+
+      if (!group) throw new ApiError(404, 'Group not found');
+
+      // Verify requester is a member
+      const requesterMember = group.members.find(m => m.userId === requesterId);
+      if (!requesterMember) {
+          throw new ApiError(403, 'You are not a member of this group');
+      }
+
+      // Permission check: Admin can remove anyone's; Member can only remove their own
+      const isSelf = requesterMember.id === targetMemberId;
+      const isAdmin = requesterMember.role === 'ADMIN';
+
+      if (!isAdmin && !isSelf) {
+          throw new ApiError(403, 'Not authorized to remove this assignment');
       }
 
       // Find assignment

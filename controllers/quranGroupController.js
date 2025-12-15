@@ -286,6 +286,30 @@ class QuranGroupController {
     }
   }
   /**
+   * Leave Juz (Member)
+   */
+  async leaveJuz(req, res, next) {
+    try {
+      const userId = req.user.id;
+      const { groupId, juzNumber } = req.params;
+      
+      const result = await quranGroupService.leaveJuz(
+        userId, 
+        groupId, 
+        parseInt(juzNumber)
+      );
+      
+      res.status(200).json({
+        success: true,
+        message: 'Successfully left Juz',
+        data: result
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
    * Remove Assignment
    */
   async removeAssignment(req, res, next) {

@@ -88,6 +88,12 @@ router.patch('/:groupId/progress',
   asyncHandler(quranGroupController.updateProgress.bind(quranGroupController))
 );
 
+// Leave Juz (Member)
+router.delete('/:groupId/juz/:juzNumber/leave', 
+  authenticateToken, 
+  asyncHandler(quranGroupController.leaveJuz.bind(quranGroupController))
+);
+
 // Remove Assignment (Admin)
 router.delete('/:groupId/members/:targetMemberId/assignments/:juzNumber', 
   authenticateToken, 
