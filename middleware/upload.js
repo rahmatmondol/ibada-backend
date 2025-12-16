@@ -230,6 +230,24 @@ const generateVideoUrl = (filename) => {
   return `${baseUrl}/uploads/ywtl-videos/${filename}`;
 };
 
+const deleteVideoFile = (videoUrl) => {
+  if (!videoUrl) return;
+
+  try {
+    const filename = videoUrl.split('/').pop();
+    const filePath = path.join(ywtlVideosDir, filename);
+
+    if (fs.existsSync(filePath)) {
+      fs.unlinkSync(filePath);
+      console.log(`[UPLOAD] Deleted video file: ${filename}`);
+    } else {
+      console.warn(`[UPLOAD] Video file not found: ${filename}`);
+    }
+  } catch (error) {
+    console.error('[UPLOAD] Error deleting video file:', error);
+  }
+};
+
 module.exports = {
   upload,
   uploadProfilePicture,
@@ -243,5 +261,6 @@ module.exports = {
   generateProfilePictureUrl,
   generateImageUrl,
   generateAudioUrl,
-  generateVideoUrl
+  generateVideoUrl,
+  deleteVideoFile
 };

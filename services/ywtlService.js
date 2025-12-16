@@ -1,6 +1,7 @@
 
 const { getPrismaClient } = require('../config/database');
 const { ApiError } = require('../utils/apiError');
+const { deleteVideoFile } = require('../middleware/upload');
 
 const prisma = getPrismaClient();
 
@@ -142,6 +143,11 @@ class YwtlService {
     try {
       const video = await prisma.ywtlVideo.findUnique({ where: { id: videoId } });
       if (!video) throw new ApiError(404, 'Video not found');
+
+      // Delete file from storage
+      if (video.videoUrl) {
+        deleteVideoFile(video.videoUrl);
+      }
 
       await prisma.ywtlVideo.delete({ where: { id: videoId } });
       return { message: 'Video deleted successfully' };
