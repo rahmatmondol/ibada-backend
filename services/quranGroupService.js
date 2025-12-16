@@ -14,7 +14,7 @@ class QuranGroupService {
    */
   async createGroup(userId, data) {
     try {
-      const { name, description, maxMembers = 30, assignmentMode = 'AUTO', isPrivate = false } = data;
+      const { name, description, maxMembers = 30, assignmentMode = 'AUTO', isPrivate = false, goalCompletionDate } = data;
 
       // Create group and add creator as the first member (admin)
       const group = await prisma.quranGroup.create({
@@ -26,6 +26,7 @@ class QuranGroupService {
           currentMembers: 1,
           assignmentMode,
           isPrivate,
+          goalCompletionDate: goalCompletionDate ? new Date(goalCompletionDate) : null,
           members: {
             create: {
               userId,
@@ -54,6 +55,78 @@ class QuranGroupService {
     } catch (error) {
       console.error('[QURAN_GROUP] Error creating group:', error);
       throw new ApiError(500, 'Failed to create Quran group');
+    }
+  }
+
+  /**
+   * Update Quran Group
+   */
+  async updateGroup(userId, groupId, data) {
+    try {
+      const { name, description, maxMembers, assignmentMode, isPrivate, goalCompletionDate } = data;
+
+      // Check permissions
+      const group = await prisma.quranGroup.findUnique({
+        where: { id: groupId },
+        include: { members: true }
+      });
+
+      if (!group) throw new ApiError(404, 'Group not found');
+
+      const requesterMember = group.members.find(m => m.userId === userId);
+      if (!requesterMember || requesterMember.role !== 'ADMIN') {
+        throw new ApiError(403, 'Only admins can update group details');
+      }
+
+      // Update group
+      const updatedGroup = await prisma.quranGroup.update({
+        where: { id: groupId },
+        data: {
+          name,
+          description,
+          maxMembers: maxMembers ? parseInt(maxMembers) : undefined,
+          assignmentMode,
+          isPrivate,
+          goalCompletionDate: goalCompletionDate ? new Date(goalCompletionDate) : undefined
+        }
+      });
+
+      return updatedGroup;
+    } catch (error) {
+      if (error instanceof ApiError) throw error;
+      console.error('[QURAN_GROUP] Error updating group:', error);
+      throw new ApiError(500, 'Failed to update Quran group');
+    }
+  }
+
+  /**
+   * Delete Quran Group
+   */
+  async deleteGroup(userId, groupId) {
+    try {
+      // Check permissions
+      const group = await prisma.quranGroup.findUnique({
+        where: { id: groupId },
+        include: { members: true }
+      });
+
+      if (!group) throw new ApiError(404, 'Group not found');
+
+      const requesterMember = group.members.find(m => m.userId === userId);
+      if (!requesterMember || requesterMember.role !== 'ADMIN') {
+        throw new ApiError(403, 'Only admins can delete the group');
+      }
+
+      // Delete group
+      await prisma.quranGroup.delete({
+        where: { id: groupId }
+      });
+
+      return { message: 'Group deleted successfully' };
+    } catch (error) {
+      if (error instanceof ApiError) throw error;
+      console.error('[QURAN_GROUP] Error deleting group:', error);
+      throw new ApiError(500, 'Failed to delete Quran group');
     }
   }
 

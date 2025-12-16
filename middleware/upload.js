@@ -9,6 +9,7 @@ const profilePicturesDir = path.join(uploadsDir, 'profile-images');
 const amolImagesDir = path.join(uploadsDir, 'amol-images');
 const communityImagesDir = path.join(uploadsDir, 'community-images');
 const ayahAudioDir = path.join(uploadsDir, 'ayah-audio');
+const ywtlVideosDir = path.join(uploadsDir, 'ywtl-videos');
 
 if (!fs.existsSync(uploadsDir)) {
   fs.mkdirSync(uploadsDir, { recursive: true });
@@ -30,6 +31,10 @@ if (!fs.existsSync(ayahAudioDir)) {
   fs.mkdirSync(ayahAudioDir, { recursive: true });
 }
 
+if (!fs.existsSync(ywtlVideosDir)) {
+  fs.mkdirSync(ywtlVideosDir, { recursive: true });
+}
+
 // Configure multer storage
 const storage = multer.diskStorage({
   destination: (req, file, cb) => {
@@ -40,6 +45,8 @@ const storage = multer.diskStorage({
       cb(null, amolImagesDir);
     } else if (file.fieldname === 'communityImage') {
       cb(null, communityImagesDir);
+    } else if (file.fieldname === 'video') {
+      cb(null, ywtlVideosDir);
     } else {
       cb(null, uploadsDir);
     }
@@ -57,6 +64,8 @@ const storage = multer.diskStorage({
       filename = `amol_${timestamp}${extension}`;
     } else if (file.fieldname === 'communityImage') {
       filename = `post_${userId}_${timestamp}${extension}`;
+    } else if (file.fieldname === 'video') {
+      filename = `ywtl_${userId}_${timestamp}${extension}`;
     } else {
       filename = `${userId}_${timestamp}${extension}`;
     }
@@ -124,6 +133,27 @@ const uploadAyahAudio = multer({
   },
   limits: { fileSize: 20 * 1024 * 1024, files: 1 }
 }).single('ayahAudio');
+
+// Middleware for YWTL video upload
+const uploadYwtlVideo = multer({
+  storage: storage, // Using the shared storage logic we updated above
+  fileFilter: (req, file, cb) => {
+    if (file.mimetype.startsWith('video/')) {
+      const allowedMimes = ['video/mp4', 'video/mpeg', 'video/quicktime', 'video/webm'];
+      if (allowedMimes.includes(file.mimetype)) {
+        cb(null, true);
+      } else {
+        cb(new ApiError(400, 'Only MP4, MPEG, MOV, and WebM videos are allowed'), false);
+      }
+    } else {
+      cb(new ApiError(400, 'Only video files are allowed'), false);
+    }
+  },
+  limits: {
+    fileSize: 100 * 1024 * 1024, // 100MB limit
+    files: 1
+  }
+}).single('video');
 
 // General upload middleware
 const uploadSingle = (fieldName) => upload.single(fieldName);
@@ -195,16 +225,23 @@ const generateAudioUrl = (filename) => {
   return `${baseUrl}/uploads/ayah-audio/${filename}`;
 };
 
+const generateVideoUrl = (filename) => {
+  const baseUrl = process.env.HOST_URL || 'http://localhost:3000';
+  return `${baseUrl}/uploads/ywtl-videos/${filename}`;
+};
+
 module.exports = {
   upload,
   uploadProfilePicture,
   uploadAmolImage,
   uploadCommunityImage,
   uploadAyahAudio,
+  uploadYwtlVideo,
   uploadSingle,
   handleUploadError,
   cleanupOldProfilePicture,
   generateProfilePictureUrl,
   generateImageUrl,
-  generateAudioUrl
+  generateAudioUrl,
+  generateVideoUrl
 };

@@ -25,6 +25,43 @@ class QuranGroupController {
   }
 
   /**
+   * Update Quran Group
+   */
+  async updateGroup(req, res, next) {
+    try {
+      const userId = req.user.id;
+      const { groupId } = req.params;
+      const group = await quranGroupService.updateGroup(userId, groupId, req.body);
+      
+      res.status(200).json({
+        success: true,
+        message: 'Quran group updated successfully',
+        data: group
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * Delete Quran Group
+   */
+  async deleteGroup(req, res, next) {
+    try {
+      const userId = req.user.id;
+      const { groupId } = req.params;
+      const result = await quranGroupService.deleteGroup(userId, groupId);
+      
+      res.status(200).json({
+        success: true,
+        message: result.message
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
    * Get Group Details
    */
   async getGroupDetails(req, res, next) {

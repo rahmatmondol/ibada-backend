@@ -71,6 +71,9 @@ model User {
   quranProgress   UserQuranProgress[]
   createdQuranGroups QuranGroup[]     @relation("QuranGroupCreator")
   quranGroupMemberships QuranGroupMember[] @relation("QuranGroupMembership")
+  createdYwtlVideos YwtlVideo[]         @relation("YwtlCreator")
+  ywtlComments    YwtlComment[]
+  ywtlLikes       YwtlLike[]
 
   @@map("users")
 }
@@ -785,6 +788,7 @@ model QuranGroup {
   isPrivate     Boolean   @default(false) @map("is_private")
   isCompleted   Boolean   @default(false) @map("is_completed")
   completedAt   DateTime? @map("completed_at")
+  goalCompletionDate DateTime? @map("goal_completion_date")
   
   // Timestamps
   createdAt     DateTime  @default(now()) @map("created_at")
@@ -998,4 +1002,58 @@ model UserQuranProgress {
   
   @@unique([userId, surahNumber, ayahNumber])
   @@map("user_quran_progress")
+}
+
+// ===== YWTL (Short Videos) MODELS =====
+
+// Ywtl Video model (Short videos like Reels)
+model YwtlVideo {
+  id            String   @id @default(cuid())
+  title         String
+  description   String?
+  videoUrl      String   @map("video_url")
+  thumbnailUrl  String?  @map("thumbnail_url")
+  duration      Int?     // Duration in seconds
+  viewsCount    Int      @default(0) @map("views_count")
+  likesCount    Int      @default(0) @map("likes_count")
+  commentsCount Int      @default(0) @map("comments_count")
+  isActive      Boolean  @default(true) @map("is_active")
+  createdBy     String   @map("created_by")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  creator       User     @relation("YwtlCreator", fields: [createdBy], references: [id])
+  comments      YwtlComment[]
+  likes         YwtlLike[]
+
+  @@map("ywtl_videos")
+}
+
+// Ywtl Comment model
+model YwtlComment {
+  id        String   @id @default(cuid())
+  videoId   String   @map("video_id")
+  userId    String   @map("user_id")
+  content   String
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  video     YwtlVideo @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("ywtl_comments")
+}
+
+// Ywtl Like model
+model YwtlLike {
+  id        String   @id @default(cuid())
+  videoId   String   @map("video_id")
+  userId    String   @map("user_id")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  video     YwtlVideo @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([videoId, userId])
+  @@map("ywtl_likes")
 }

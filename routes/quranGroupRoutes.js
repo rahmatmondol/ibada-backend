@@ -10,6 +10,18 @@ router.post('/',
   asyncHandler(quranGroupController.createGroup.bind(quranGroupController))
 );
 
+// Update Quran Group
+router.put('/:groupId', 
+  authenticateToken, 
+  asyncHandler(quranGroupController.updateGroup.bind(quranGroupController))
+);
+
+// Delete Quran Group
+router.delete('/:groupId', 
+  authenticateToken, 
+  asyncHandler(quranGroupController.deleteGroup.bind(quranGroupController))
+);
+
 // Get All Public Groups
 router.get('/all', 
   authenticateToken, 
