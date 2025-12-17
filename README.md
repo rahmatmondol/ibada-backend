@@ -44,6 +44,16 @@ A clean, straightforward Node.js/Express API for Islamic prayer tracking, commun
    JWT_SECRET="your-super-secret-jwt-key-here"
    JWT_REFRESH_SECRET="your-refresh-secret-key-here"
    PORT=3000
+   
+   # Firebase Configuration
+   # 1. Go to Firebase Console -> Project Settings -> Service Accounts
+   # 2. Click "Generate new private key"
+   # 3. Open the downloaded JSON file
+   # 4. Copy values to these variables:
+   FIREBASE_PROJECT_ID="your-project-id"
+   FIREBASE_CLIENT_EMAIL="your-client-email"
+   FIREBASE_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----\n"
+   # Note: For FIREBASE_PRIVATE_KEY, ensure you keep the \n characters as literal characters
    ```
 
 4. **Set up PostgreSQL database**

@@ -27,6 +27,12 @@ class FirebaseService {
         return null;
       }
 
+      // Check for placeholder values
+      if (config.firebase.privateKey.includes('Your-Private-Key-Here')) {
+        console.warn('[FIREBASE] Placeholder private key detected. Please update FIREBASE_PRIVATE_KEY in .env with your actual Firebase Service Account private key.');
+        return null;
+      }
+
       // Initialize Firebase Admin SDK
       const serviceAccount = {
         type: 'service_account',
@@ -43,7 +49,8 @@ class FirebaseService {
 
       this.admin = admin.initializeApp({
         credential: admin.credential.cert(serviceAccount),
-        projectId: config.firebase.projectId
+        projectId: config.firebase.projectId,
+        storageBucket: config.firebase.storageBucket
       });
 
       this.initialized = true;

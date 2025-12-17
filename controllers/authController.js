@@ -270,6 +270,28 @@ class AuthController {
       next(error);
     }
   }
+  /**
+   * Get Firebase Client Configuration
+   */
+  async getFirebaseConfig(req, res, next) {
+    try {
+      const config = require('../config/environment');
+      res.json({
+        success: true,
+        data: {
+          apiKey: config.firebase.apiKey,
+          authDomain: config.firebase.authDomain,
+          projectId: config.firebase.projectId,
+          storageBucket: config.firebase.storageBucket,
+          messagingSenderId: config.firebase.messagingSenderId,
+          appId: config.firebase.appId,
+          measurementId: config.firebase.measurementId
+        }
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
 }
 
 module.exports = new AuthController();

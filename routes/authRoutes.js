@@ -198,4 +198,13 @@ router.post('/apple',
   asyncHandler(authController.appleAuth)
 );
 
+/**
+ * @route   GET /api/v1/auth/firebase-config
+ * @desc    Get Firebase client configuration
+ * @access  Public
+ */
+router.get('/firebase-config', 
+  asyncHandler(authController.getFirebaseConfig)
+);
+
 module.exports = router;
