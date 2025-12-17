@@ -222,6 +222,33 @@ class NotificationController {
       next(error);
     }
   }
+
+  /**
+   * Send broadcast notification
+   */
+  async sendBroadcastNotification(req, res, next) {
+    try {
+      const { title, message, data } = req.body;
+      
+      if (!title || !message) {
+        throw new ApiError(400, 'Title and message are required');
+      }
+      
+      const result = await notificationService.sendBroadcastNotification({
+        title,
+        message,
+        data
+      });
+      
+      res.json({
+        success: true,
+        message: 'Broadcast notification sent successfully',
+        data: result
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
 }
 
 module.exports = new NotificationController();

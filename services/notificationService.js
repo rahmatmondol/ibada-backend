@@ -1,6 +1,7 @@
 const { getPrismaClient } = require('../config/database');
 const { ApiError, ErrorCodes } = require('../utils/apiError');
 const { redisUtils, cacheKeys } = require('../config/redis');
+const firebaseService = require('../config/firebase');
 
 const prisma = getPrismaClient();
 
@@ -77,8 +78,10 @@ class NotificationService {
       
       console.log('[NOTIFICATION] Notification created', userId, { type: notificationType, title });
       
-      // TODO: Send push notification if enabled
-      // await this.sendPushNotification(userId, notification);
+      // Send push notification if enabled
+      this.sendPushNotification(userId, notification).catch(err => 
+        console.error('[NOTIFICATION] Error sending push in background:', err)
+      );
       
       return notification;
     } catch (error) {
@@ -387,6 +390,95 @@ class NotificationService {
       return notification;
     } catch (error) {
       console.error('[ERROR] Send achievement notification failed:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Send push notification to a specific user
+   */
+  async sendPushNotification(userId, notification) {
+    try {
+      // Check user settings first
+      const settings = await this.getSettings(userId);
+      if (!settings.pushNotifications) {
+        return;
+      }
+
+      // Get user tokens
+      const tokens = await prisma.pushNotificationToken.findMany({
+        where: { userId, isActive: true },
+        select: { deviceToken: true }
+      });
+
+      if (tokens.length === 0) return;
+
+      const deviceTokens = tokens.map(t => t.deviceToken);
+      
+      const payload = {
+          tokens: deviceTokens,
+          notification: {
+            title: notification.title,
+            body: notification.message
+          },
+          data: notification.data ? (typeof notification.data === 'string' ? JSON.parse(notification.data) : notification.data) : {}
+      };
+
+      await firebaseService.sendMulticastNotification(payload);
+    } catch (error) {
+       console.error('[NOTIFICATION] Failed to send push:', error);
+    }
+  }
+
+  /**
+   * Send broadcast notification to all users
+   */
+  async sendBroadcastNotification({ title, message, data = null }) {
+    try {
+      // Fetch all active push tokens
+      // Optimization: In a real large-scale app, we might want to use Firebase Topics 
+      // or a job queue for this. For now, batch processing is fine.
+      const tokens = await prisma.pushNotificationToken.findMany({
+        where: { isActive: true },
+        select: { deviceToken: true }
+      });
+      
+      if (tokens.length === 0) {
+        return { success: true, message: 'No active devices found', count: 0 };
+      }
+      
+      const deviceTokens = tokens.map(t => t.deviceToken);
+      
+      // Firebase multicast limit is 500 tokens per batch
+      const batchSize = 500;
+      let successCount = 0;
+      let failureCount = 0;
+      
+      for (let i = 0; i < deviceTokens.length; i += batchSize) {
+        const batchTokens = deviceTokens.slice(i, i + batchSize);
+        
+        const payload = {
+          tokens: batchTokens,
+          notification: {
+            title,
+            body: message
+          },
+          data: data || {}
+        };
+        
+        const response = await firebaseService.sendMulticastNotification(payload);
+        
+        if (response) {
+          successCount += response.successCount;
+          failureCount += response.failureCount;
+        }
+      }
+      
+      console.log('[NOTIFICATION] Broadcast sent', { successCount, failureCount });
+      return { success: true, sent: successCount, failed: failureCount };
+      
+    } catch (error) {
+      console.error('[ERROR] Send broadcast notification failed:', error);
       throw error;
     }
   }

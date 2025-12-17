@@ -1,71 +1,9 @@
 const express = require('express');
-const { authenticateToken } = require('../middleware/auth');
+const { authenticateToken, requireAdmin } = require('../middleware/auth');
 const { asyncHandler } = require('../middleware/errorHandler');
+const notificationController = require('../controllers/notificationController');
 
 const router = express.Router();
-
-// Placeholder controllers - these would be implemented later
-const notificationController = {
-  getNotifications: async (req, res) => {
-    res.json({
-      success: true,
-      message: 'Notifications retrieved successfully',
-      data: {
-        notifications: [
-          {
-            id: '1',
-            title: 'Prayer Reminder',
-            message: 'Time for Maghrib prayer',
-            type: 'PRAYER_REMINDER',
-            isRead: false,
-            createdAt: new Date().toISOString()
-          }
-        ],
-        unreadCount: 1
-      }
-    });
-  },
-  
-  markAsRead: async (req, res) => {
-    res.json({
-      success: true,
-      message: 'Notification marked as read',
-      data: {
-        notificationId: req.params.id
-      }
-    });
-  },
-  
-  markAllAsRead: async (req, res) => {
-    res.json({
-      success: true,
-      message: 'All notifications marked as read'
-    });
-  },
-  
-  getSettings: async (req, res) => {
-    res.json({
-      success: true,
-      message: 'Notification settings retrieved',
-      data: {
-        prayerReminders: true,
-        communityNotifications: true,
-        systemNotifications: true,
-        pushNotifications: true,
-        emailNotifications: false,
-        reminderMinutesBefore: 10
-      }
-    });
-  },
-  
-  updateSettings: async (req, res) => {
-    res.json({
-      success: true,
-      message: 'Notification settings updated successfully',
-      data: req.body
-    });
-  }
-};
 
 /**
  * @route   GET /api/v1/notifications
@@ -115,6 +53,67 @@ router.get('/settings',
 router.put('/settings', 
   authenticateToken,
   asyncHandler(notificationController.updateSettings)
+);
+
+/**
+ * @route   GET /api/v1/notifications/unread-count
+ * @desc    Get unread notification count
+ * @access  Private
+ */
+router.get('/unread-count',
+  authenticateToken,
+  asyncHandler(notificationController.getUnreadCount)
+);
+
+/**
+ * @route   POST /api/v1/notifications/push-token
+ * @desc    Register push notification token
+ * @access  Private
+ */
+router.post('/push-token',
+  authenticateToken,
+  asyncHandler(notificationController.registerPushToken)
+);
+
+/**
+ * @route   DELETE /api/v1/notifications/push-token
+ * @desc    Unregister push notification token
+ * @access  Private
+ */
+router.delete('/push-token',
+  authenticateToken,
+  asyncHandler(notificationController.unregisterPushToken)
+);
+
+/**
+ * @route   POST /api/v1/notifications/test
+ * @desc    Send test notification (to self)
+ * @access  Private
+ */
+router.post('/test',
+  authenticateToken,
+  asyncHandler(notificationController.sendTestNotification)
+);
+
+/**
+ * @route   POST /api/v1/notifications/broadcast
+ * @desc    Send broadcast notification to all users
+ * @access  Private (Admin only)
+ */
+router.post('/broadcast',
+  authenticateToken,
+  requireAdmin,
+  asyncHandler(notificationController.sendBroadcastNotification)
+);
+
+/**
+ * @route   DELETE /api/v1/notifications/:id
+ * @desc    Delete notification
+ * @access  Private
+ */
+router.delete('/:id',
+  authenticateToken,
+  asyncHandler(notificationController.deleteNotification)
 );
 
 module.exports = router;

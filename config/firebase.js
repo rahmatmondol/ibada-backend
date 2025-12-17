@@ -150,6 +150,53 @@ class FirebaseService {
     }
     return this.admin;
   }
+
+  /**
+   * Send push notification
+   */
+  async sendPushNotification(message) {
+    try {
+      if (!this.initialized) {
+        this.initialize();
+      }
+
+      if (!this.admin) {
+        console.warn('[FIREBASE] Firebase not configured, skipping push notification');
+        return null;
+      }
+
+      return await this.admin.messaging().send(message);
+    } catch (error) {
+      console.error('[FIREBASE] Error sending push notification:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Send multicast push notification
+   */
+  async sendMulticastNotification(message) {
+    try {
+      if (!this.initialized) {
+        this.initialize();
+      }
+
+      if (!this.admin) {
+        console.warn('[FIREBASE] Firebase not configured, skipping multicast notification');
+        return null;
+      }
+
+      // Use sendEachForMulticast instead of sendMulticast for newer SDK versions
+      if (this.admin.messaging().sendEachForMulticast) {
+        return await this.admin.messaging().sendEachForMulticast(message);
+      } else {
+        return await this.admin.messaging().sendMulticast(message);
+      }
+    } catch (error) {
+      console.error('[FIREBASE] Error sending multicast notification:', error);
+      throw error;
+    }
+  }
 }
 
 // Create singleton instance
