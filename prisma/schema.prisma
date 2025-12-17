@@ -599,6 +599,8 @@ model Amol {
   isActive       Boolean   @default(true) @map("is_active")
   canGroup       Boolean   @default(false) @map("can_group")
   createdBy      String    @map("created_by")
+  amolData       String?   @map("amol_data") // JSON field stored as string for SQLite compatibility, or proper JSON for Postgres
+
   createdAt      DateTime  @default(now()) @map("created_at")
   updatedAt      DateTime  @updatedAt @map("updated_at")
 

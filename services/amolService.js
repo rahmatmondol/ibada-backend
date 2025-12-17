@@ -74,6 +74,7 @@ class AmolService {
         amols: amols.map(amol => ({
           ...amol,
           imageUrl: amol.imageUrl ? generateImageUrl(amol.imageUrl) : null,
+          amolData: amol.amolData ? JSON.parse(amol.amolData) : null,
           participantCount: amol._count.userAmols,
           inWishlist: userId ? amol.wishlistItems?.length > 0 : false,
           wishlistItems: undefined // Remove from response
@@ -677,6 +678,9 @@ class AmolService {
       // Parse integer fields
       if (data.rewardPoints) data.rewardPoints = parseInt(data.rewardPoints);
       if (data.targetCount) data.targetCount = parseInt(data.targetCount);
+      if (data.amolData && typeof data.amolData === 'object') {
+        data.amolData = JSON.stringify(data.amolData);
+      }
 
       // Fetch existing Amol to check type and get current values for syncing
       const currentAmol = await prisma.amol.findUnique({

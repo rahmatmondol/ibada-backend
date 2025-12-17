@@ -129,7 +129,8 @@ class AmolController {
         amolType: type || 'one_time', // Map 'type' to 'amolType'
         // Remove difficulty as it's not in the schema
         targetCount: parseInt(validAmolData.targetCount),
-        rewardPoints: parseInt(validAmolData.rewardPoints)
+        rewardPoints: parseInt(validAmolData.rewardPoints),
+        amolData: validAmolData.amolData ? JSON.stringify(validAmolData.amolData) : null
       };
 
       // Handle image upload
