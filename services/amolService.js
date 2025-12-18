@@ -133,7 +133,7 @@ class AmolService {
           },
           userAmols: {
             where: {
-              amolId: amolId
+              userId: userId
             },
             select: {
               isCompleted: true,
@@ -1544,20 +1544,7 @@ class AmolService {
         throw new ApiError(404, 'User Amol not found', ErrorCodes.NOT_FOUND);
       }
 
-      // Delete associated data
-      await prisma.userAmolReminder.deleteMany({
-        where: { userAmolId }
-      });
-
-      await prisma.userAmolSchedule.deleteMany({
-        where: { userAmolId }
-      });
-
-      await prisma.userAmolActivity.deleteMany({
-        where: { userAmolId }
-      });
-
-      // Delete user participation
+      // Delete user participation (Cascade will handle related data like reminders and schedules)
       await prisma.userAmol.delete({
         where: { id: userAmolId }
       });

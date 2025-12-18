@@ -511,7 +511,8 @@ class AmolController {
    */
   async leaveAmol(req, res, next) {
     try {
-      const { userAmolId } = req.params;
+      const { id } = req.params; // The route param is :id, which corresponds to userAmolId in this context
+      const userAmolId = id;
       const userId = req.user.id;
 
       await amolService.leaveAmol(userId, userAmolId);

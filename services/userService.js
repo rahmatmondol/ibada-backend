@@ -528,6 +528,127 @@ class UserService {
   }
 
   /**
+   * Get all users (admin)
+   */
+  async getAllUsers(options = {}) {
+    try {
+      const { page = 1, limit = 20, accountType, sortBy = 'createdAt', sortOrder = 'desc', search } = options;
+      const skip = (page - 1) * limit;
+
+      const where = {};
+      
+      if (accountType) {
+        where.accountType = accountType;
+      }
+
+      if (search) {
+        where.OR = [
+          { firstName: { contains: search, mode: 'insensitive' } },
+          { lastName: { contains: search, mode: 'insensitive' } },
+          { email: { contains: search, mode: 'insensitive' } }
+        ];
+      }
+
+      const [users, total] = await Promise.all([
+        prisma.user.findMany({
+          where,
+          select: {
+            id: true,
+            firstName: true,
+            lastName: true,
+            email: true,
+            phone: true,
+            accountType: true,
+            isVerified: true,
+            isActive: true,
+            createdAt: true,
+            updatedAt: true,
+            profilePicture: true,
+            totalPoints: true
+          },
+          skip,
+          take: limit,
+          orderBy: {
+            [sortBy]: sortOrder
+          }
+        }),
+        prisma.user.count({ where })
+      ]);
+
+      return {
+        users,
+        pagination: {
+          page,
+          limit,
+          total,
+          pages: Math.ceil(total / limit)
+        }
+      };
+    } catch (error) {
+      console.error('[USER] Error getting all users:', error);
+      throw new ApiError(500, 'Failed to get users');
+    }
+  }
+
+  /**
+   * Get user statistics
+   */
+  async getUserStats() {
+    try {
+      const [
+        totalUsers,
+        activeUsers,
+        parentAccounts,
+        childAccounts,
+        verifiedUsers,
+        newUsersThisMonth
+      ] = await Promise.all([
+        prisma.user.count(),
+        prisma.user.count({ where: { isActive: true } }),
+        prisma.user.count({ where: { accountType: 'PARENTS' } }),
+        prisma.user.count({ where: { accountType: 'CHILD' } }),
+        prisma.user.count({ where: { isVerified: true } }),
+        prisma.user.count({
+          where: {
+            createdAt: {
+              gte: new Date(new Date().setDate(1)) // 1st of current month
+            }
+          }
+        })
+      ]);
+
+      return {
+        totalUsers,
+        activeUsers,
+        parentAccounts,
+        childAccounts,
+        verifiedUsers,
+        newUsersThisMonth
+      };
+    } catch (error) {
+      console.error('[USER] Error getting user stats:', error);
+      throw new ApiError(500, 'Failed to get user stats');
+    }
+  }
+
+  /**
+   * Change account type
+   */
+  async changeAccountType(userId, accountType) {
+    try {
+      const user = await prisma.user.update({
+        where: { id: userId },
+        data: { accountType },
+        select: { id: true, accountType: true }
+      });
+      return user;
+    } catch (error) {
+      console.error('[USER] Error changing account type:', error);
+      throw new ApiError(500, 'Failed to change account type');
+    }
+  }
+
+  /**
    * Search users (for admin or community features)
    */
   async searchUsers(query, options = {}) {

@@ -167,6 +167,16 @@ router.get('/search',
 
 // Admin-only routes
 /**
+ * @route   GET /api/v1/users/admin/list
+ * @desc    Get all users (admin only)
+ * @access  Private (Admin only)
+ */
+router.get('/admin/list',
+  authenticateToken,
+  asyncHandler(userController.getAllUsers)
+);
+
+/**
  * @route   GET /api/v1/users/admin/stats
  * @desc    Get user statistics (admin only)
  * @access  Private (Admin only)

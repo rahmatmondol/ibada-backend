@@ -85,6 +85,16 @@ router.put('/reactivate',
 );
 
 /**
+ * @route   GET /api/v1/subscriptions/admin/list
+ * @desc    Get all subscriptions (admin only)
+ * @access  Private (Admin only)
+ */
+router.get('/admin/list',
+  authenticateToken,
+  asyncHandler(subscriptionController.getAllSubscriptions)
+);
+
+/**
  * @route   GET /api/v1/subscriptions/history
  * @desc    Get subscription history
  * @access  Private

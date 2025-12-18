@@ -380,6 +380,57 @@ class SubscriptionService {
   }
 
   /**
+   * Get all subscriptions (admin)
+   */
+  async getAllSubscriptions(options = {}) {
+    try {
+      const { page = 1, limit = 20, status, planId, userId, sortBy = 'createdAt', sortOrder = 'desc' } = options;
+      const skip = (page - 1) * limit;
+
+      const where = {};
+      if (status) where.status = status;
+      if (planId) where.planId = planId;
+      if (userId) where.userId = userId;
+
+      const [subscriptions, total] = await Promise.all([
+        prisma.userSubscription.findMany({
+          where,
+          include: {
+            user: {
+              select: {
+                id: true,
+                firstName: true,
+                lastName: true,
+                email: true
+              }
+            },
+            plan: true
+          },
+          skip,
+          take: limit,
+          orderBy: {
+            [sortBy]: sortOrder
+          }
+        }),
+        prisma.userSubscription.count({ where })
+      ]);
+
+      return {
+        subscriptions,
+        pagination: {
+          page,
+          limit,
+          total,
+          pages: Math.ceil(total / limit)
+        }
+      };
+    } catch (error) {
+      console.error('[SUBSCRIPTION] Error getting all subscriptions:', error);
+      throw new ApiError(500, 'Failed to get subscriptions');
+    }
+  }
+
+  /**
    * Process payment
    */
   async processPayment(userId, paymentData) {

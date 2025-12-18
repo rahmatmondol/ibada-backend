@@ -349,23 +349,28 @@ const validateAmol = [
 
   body('amolType')
     .optional()
-    .isIn(['quran', 'dhikr', 'prayer', 'duas', 'one_time'])
-    .withMessage('Amol type must be one of: quran, dhikr, prayer, duas, one_time'),  
+    .isIn(['quran', 'dhikr', 'prayer', 'duas'])
+    .withMessage('Amol type must be one of: quran, dhikr, prayer, duas'),
 
   body('targetUnit')
     .optional()
-    .isIn(['count', 'pages', 'verses', 'chapters', 'minutes', 'prayers'])
-    .withMessage('Target unit must be one of: count, pages, verses, chapters, minutes, prayers'),
+    .isIn(['count', 'ayah', 'prayers'])
+    .withMessage('Target unit must be one of: count, ayah, prayers'),
 
   body('completionType')
     .optional()
-    .isIn(['incremental', 'reset', 'daily_reset', 'time_restricted', 'read'])
-    .withMessage('Completion type must be one of: incremental, reset, daily_reset, time_restricted, read'),
+    .isIn(['reset', 'daily_reset', 'time_restricted', 'read'])
+    .withMessage('Completion type must be one of: reset, daily_reset, time_restricted, read'),
 
   body('isActive')
     .optional()
     .isBoolean()
     .withMessage('isActive must be a boolean'),
+
+  body('canGroup')
+    .optional()
+    .isBoolean()
+    .withMessage('canGroup must be a boolean'),
 
   body('imageUrl')
     .optional()

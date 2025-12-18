@@ -39,6 +39,9 @@ class AmolAdminController {
         targetCount: parseInt(validAmolData.targetCount),
         rewardPoints: parseInt(validAmolData.rewardPoints)
       };
+      if (validAmolData.isActive !== undefined) amolData.isActive = String(validAmolData.isActive) === 'true';
+      if (validAmolData.canGroup !== undefined) amolData.canGroup = String(validAmolData.canGroup) === 'true';
+      
       if (req.file) {
         amolData.imageUrl = generateImageUrl(req.file.filename, 'amol');
       }
@@ -54,6 +57,18 @@ class AmolAdminController {
       if (req.file) {
         updateData.imageUrl = generateImageUrl(req.file.filename, 'amol');
       }
+
+      // Convert boolean fields if they are strings
+      if (updateData.isActive !== undefined) {
+        updateData.isActive = String(updateData.isActive) === 'true';
+      }
+      if (updateData.canGroup !== undefined) {
+        updateData.canGroup = String(updateData.canGroup) === 'true';
+      }
+      // Also handle numbers that might come as strings
+      if (updateData.targetCount) updateData.targetCount = parseInt(updateData.targetCount);
+      if (updateData.rewardPoints) updateData.rewardPoints = parseInt(updateData.rewardPoints);
+
       const amol = await amolAdminService.updateAmol(id, updateData);
       res.json({ success: true, message: 'Amol updated successfully', data: amol });
     } catch (error) { next(error); }

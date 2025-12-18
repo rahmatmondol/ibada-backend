@@ -137,6 +137,37 @@ class SubscriptionController {
   }
 
   /**
+   * Get all subscriptions (admin)
+   */
+  async getAllSubscriptions(req, res, next) {
+    try {
+      if (req.user.accountType !== 'ADMIN') {
+        throw new ApiError(403, 'Admin access required');
+      }
+
+      const { page, limit, status, planId, userId, sortBy, sortOrder } = req.query;
+
+      const result = await subscriptionService.getAllSubscriptions({
+        page: parseInt(page) || 1,
+        limit: parseInt(limit) || 20,
+        status,
+        planId,
+        userId,
+        sortBy,
+        sortOrder
+      });
+
+      res.json({
+        success: true,
+        message: 'Subscriptions retrieved successfully',
+        data: result
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
    * Process payment for subscription
    */
   async processPayment(req, res, next) {

@@ -289,27 +289,50 @@ class UserController {
   }
 
   /**
-   * Get user statistics (for admin)
+   * Get all users (admin)
    */
-  async getUserStats(req, res, next) {
+  async getAllUsers(req, res, next) {
     try {
-      // This would be admin-only functionality
       if (req.user.accountType !== 'ADMIN') {
         throw new ApiError(403, 'Admin access required');
       }
 
-      // Placeholder for user statistics
+      const { page, limit, accountType, sortBy, sortOrder, search } = req.query;
+      
+      const result = await userService.getAllUsers({
+        page: parseInt(page) || 1,
+        limit: parseInt(limit) || 20,
+        accountType,
+        sortBy,
+        sortOrder,
+        search
+      });
+
+      res.json({
+        success: true,
+        message: 'Users retrieved successfully',
+        data: result
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * Get user statistics (for admin)
+   */
+  async getUserStats(req, res, next) {
+    try {
+      if (req.user.accountType !== 'ADMIN') {
+        throw new ApiError(403, 'Admin access required');
+      }
+
+      const stats = await userService.getUserStats();
+
       res.json({
         success: true,
         message: 'User statistics retrieved successfully',
-        data: {
-          totalUsers: 0,
-          activeUsers: 0,
-          parentAccounts: 0,
-          childAccounts: 0,
-          verifiedUsers: 0,
-          newUsersThisMonth: 0
-        }
+        data: stats
       });
     } catch (error) {
       next(error);
@@ -332,10 +355,12 @@ class UserController {
         throw new ApiError(400, 'Invalid account type');
       }
 
-      // This would require additional implementation
+      const user = await userService.changeAccountType(userId, accountType);
+
       res.json({
         success: true,
-        message: 'Account type change functionality - to be implemented'
+        message: 'Account type changed successfully',
+        data: { user }
       });
     } catch (error) {
       next(error);
