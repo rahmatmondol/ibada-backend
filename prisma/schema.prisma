@@ -74,6 +74,7 @@ model User {
   createdYwtlVideos YwtlVideo[]         @relation("YwtlCreator")
   ywtlComments    YwtlComment[]
   ywtlLikes       YwtlLike[]
+  dhikrLogs       DhikrLog[]
 
   @@map("users")
 }
@@ -630,8 +631,24 @@ model Dhikr {
   updatedAt     DateTime  @updatedAt @map("updated_at")
 
   amol          Amol      @relation(fields: [amolId], references: [id], onDelete: Cascade)
+  logs          DhikrLog[]
 
   @@map("dhikrs")
+}
+
+// Dhikr Log model
+model DhikrLog {
+  id          String   @id @default(cuid())
+  userId      String   @map("user_id")
+  dhikrId     String   @map("dhikr_id")
+  count       Int
+  date        DateTime @default(now())
+  
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  dhikr Dhikr @relation(fields: [dhikrId], references: [id], onDelete: Cascade)
+
+  @@index([userId, dhikrId, date])
+  @@map("dhikr_logs")
 }
 
 // User Amol Participation model

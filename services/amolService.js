@@ -2061,6 +2061,300 @@ class AmolService {
   }
 
   /**
+   * Complete a prayer
+   */
+  async completePrayer(userId, { prayerName, date, prayerTime }) {
+    // Validate prayer name
+    const validPrayerNames = ['FAJR', 'DHUHR', 'ASR', 'MAGHRIB', 'ISHA'];
+    if (!prayerName || !validPrayerNames.includes(prayerName.toUpperCase())) {
+      throw new ApiError(400, 'Invalid prayer name', ErrorCodes.VALIDATION_ERROR);
+    }
+
+    const prayerDate = date ? new Date(date) : new Date();
+    
+    // Check if already completed
+    const startOfDay = new Date(prayerDate);
+    startOfDay.setHours(0, 0, 0, 0);
+    const endOfDay = new Date(prayerDate);
+    endOfDay.setHours(23, 59, 59, 999);
+
+    const existingLog = await prisma.prayerLog.findFirst({
+      where: {
+        userId,
+        prayerName: prayerName.toUpperCase(),
+        prayerDate: {
+          gte: startOfDay,
+          lte: endOfDay
+        }
+      }
+    });
+
+    if (existingLog) {
+      return existingLog;
+    }
+
+    // Create log
+    const log = await prisma.prayerLog.create({
+      data: {
+        userId,
+        prayerName: prayerName.toUpperCase(),
+        prayerDate: prayerDate,
+        prayerTime: prayerTime ? new Date(prayerTime) : new Date(),
+        notes: 'Completed via App'
+      }
+    });
+
+    return log;
+  }
+
+  /**
+   * Get prayer logs
+   */
+  async getPrayerLogs(userId, { date, startDate, endDate }) {
+    const where = {
+      userId
+    };
+
+    if (date) {
+      const targetDate = new Date(date);
+      const start = new Date(targetDate);
+      start.setHours(0, 0, 0, 0);
+      const end = new Date(targetDate);
+      end.setHours(23, 59, 59, 999);
+      
+      where.prayerDate = {
+        gte: start,
+        lte: end
+      };
+    } else if (startDate || endDate) {
+      where.prayerDate = {};
+      if (startDate) {
+          where.prayerDate.gte = new Date(startDate);
+      }
+      if (endDate) {
+          const end = new Date(endDate);
+          // If just a date string provided (no time), set to end of day
+          if (!endDate.includes('T') && !endDate.includes(':')) {
+              end.setHours(23, 59, 59, 999);
+          }
+          where.prayerDate.lte = end;
+      }
+    }
+
+    const logs = await prisma.prayerLog.findMany({
+      where,
+      orderBy: {
+        prayerDate: 'desc'
+      }
+    });
+
+    return logs;
+  }
+
+  /**
+   * Get available Dhikrs (Sets)
+   */
+  async getDhikrs() {
+    const dhikrs = await prisma.dhikr.findMany({
+      where: { isActive: true },
+      include: {
+        amol: {
+          select: {
+            title: true,
+            description: true,
+            imageUrl: true
+          }
+        }
+      }
+    });
+    return dhikrs;
+  }
+
+  /**
+   * Complete Dhikr (Log entry) and update Amol progress
+   */
+  async completeDhikr(userId, { amolId, count, date }) {
+    // 1. Find Dhikr associated with this Amol
+    const dhikr = await prisma.dhikr.findUnique({
+      where: { amolId: amolId }
+    });
+
+    if (!dhikr) {
+      throw new ApiError(404, 'Dhikr not found for this Amol', ErrorCodes.NOT_FOUND);
+    }
+
+    const logDate = date ? new Date(date) : new Date();
+    const completedCount = count || dhikr.targetCount;
+
+    // 2. Create Dhikr Log
+    const log = await prisma.dhikrLog.create({
+      data: {
+        userId,
+        dhikrId: dhikr.id,
+        count: completedCount,
+        date: logDate
+      }
+    });
+
+    // 3. Update UserAmol progress and award points
+    // Check if user is participating in this Amol
+    let userAmol = await prisma.userAmol.findFirst({
+      where: {
+        userId,
+        amolId
+      },
+      include: {
+        amol: true
+      }
+    });
+
+    // If not joined, join automatically? Or throw error?
+    // Let's assume we should throw error if not joined, as usually join is explicit.
+    // However, for better UX, maybe we should auto-join if it's a Dhikr?
+    // User said "complete Dhikr should be by amol id so the amol also complete and the user get the points"
+    // Assuming user has joined. If not, we can't really track "progress" on UserAmol.
+    
+    if (!userAmol) {
+       // Optional: Auto-join
+       // For now, let's auto-join to ensure points can be awarded
+       userAmol = await this.joinAmol(userId, amolId);
+       // Re-fetch to include amol details needed for logic below
+       userAmol = await prisma.userAmol.findFirst({
+        where: { id: userAmol.id },
+        include: { amol: true }
+       });
+    }
+
+    // Use incrementDhikrProgress logic to update progress/points
+    // We can reuse incrementDhikrProgress or implement similar logic here.
+    // Let's implement logic here to ensure it handles the specific 'count' provided.
+    
+    const incrementAmount = completedCount;
+    const newCurrentProgress = userAmol.currentProgress + incrementAmount;
+    const isCompleted = newCurrentProgress >= userAmol.amol.targetCount;
+    
+    // Prepare update data
+    const updateData = {
+        currentProgress: newCurrentProgress,
+        isCompleted: isCompleted, // Only mark completed if target reached
+        lastCompletedDate: new Date(),
+        pointsEarned: userAmol.pointsEarned // Start with existing
+    };
+
+    if (isCompleted) {
+        updateData.completedAt = new Date();
+        // Check if we should add points
+        // Only add points if not already completed OR if it's a reset type
+        const completionType = userAmol.amol.completionType || 'incremental';
+        
+        if (!userAmol.isCompleted || completionType === 'reset' || completionType === 'daily_reset') {
+             // Add points to UserAmol record tracking
+             updateData.pointsEarned = userAmol.pointsEarned + userAmol.amol.rewardPoints;
+             
+             // Add points to User profile
+             await prisma.user.update({
+                where: { id: userId },
+                data: {
+                    totalPoints: {
+                        increment: userAmol.amol.rewardPoints
+                    }
+                }
+             });
+        }
+        
+        // Handle reset logic
+        if (completionType === 'reset') {
+            updateData.currentProgress = 0;
+            updateData.isCompleted = false;
+        }
+    }
+
+    await prisma.userAmol.update({
+        where: { id: userAmol.id },
+        data: updateData
+    });
+
+    return log;
+  }
+
+  /**
+   * Get Dhikr Logs
+   */
+  async getDhikrLogs(userId, { dhikrId, date, startDate, endDate }) {
+    const where = {
+      userId
+    };
+
+    if (dhikrId) {
+      where.dhikrId = dhikrId;
+    }
+
+    if (date) {
+      const targetDate = new Date(date);
+      const start = new Date(targetDate);
+      start.setHours(0, 0, 0, 0);
+      const end = new Date(targetDate);
+      end.setHours(23, 59, 59, 999);
+      
+      where.date = {
+        gte: start,
+        lte: end
+      };
+    } else if (startDate || endDate) {
+      where.date = {};
+      if (startDate) {
+          where.date.gte = new Date(startDate);
+      }
+      if (endDate) {
+          const end = new Date(endDate);
+          if (!endDate.includes('T') && !endDate.includes(':')) {
+              end.setHours(23, 59, 59, 999);
+          }
+          where.date.lte = end;
+      }
+    }
+
+    const logs = await prisma.dhikrLog.findMany({
+      where,
+      include: {
+        dhikr: {
+          select: {
+            title: true,
+            targetCount: true
+          }
+        }
+      },
+      orderBy: {
+        date: 'desc'
+      }
+    });
+
+    return logs;
+  }
+
+  /**
+   * Delete Dhikr Log
+   */
+  async deleteDhikrLog(userId, logId) {
+    const log = await prisma.dhikrLog.findFirst({
+      where: {
+        id: logId,
+        userId
+      }
+    });
+
+    if (!log) {
+      throw new ApiError(404, 'Dhikr log not found', ErrorCodes.NOT_FOUND);
+    }
+
+    await prisma.dhikrLog.delete({
+      where: { id: logId }
+    });
+
+    return true;
+  }
+
+  /**
    * Create an Amol group
    */
   async createAmolGroup(userId, amolId, data) {

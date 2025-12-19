@@ -210,6 +210,43 @@ router.get('/user/current-prayer',
   asyncHandler(amolController.getCurrentPrayer)
 );
 
+router.post('/user/prayer/complete',
+  authenticateToken,
+  amolRateLimit,
+  asyncHandler(amolController.completePrayer)
+);
+
+router.get('/user/prayer/logs',
+  authenticateToken,
+  amolRateLimit,
+  asyncHandler(amolController.getPrayerLogs)
+);
+
+// Dhikr endpoints
+router.get('/dhikrs',
+  authenticateToken,
+  amolRateLimit,
+  asyncHandler(amolController.getDhikrs)
+);
+
+router.post('/user/dhikr/complete',
+  authenticateToken,
+  amolRateLimit,
+  asyncHandler(amolController.completeDhikr)
+);
+
+router.get('/user/dhikr/logs',
+  authenticateToken,
+  amolRateLimit,
+  asyncHandler(amolController.getDhikrLogs)
+);
+
+router.delete('/user/dhikr/logs/:logId',
+  authenticateToken,
+  amolRateLimit,
+  asyncHandler(amolController.deleteDhikrLog)
+);
+
 // Group participation endpoints
 router.post('/:amolId/groups',
   authenticateToken,

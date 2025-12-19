@@ -759,6 +759,138 @@ class AmolController {
   }
 
   /**
+   * Complete a prayer
+   */
+  async completePrayer(req, res, next) {
+    try {
+      const userId = req.user.id;
+      const { prayerName, date, prayerTime } = req.body;
+
+      const result = await amolService.completePrayer(userId, {
+        prayerName,
+        date,
+        prayerTime
+      });
+
+      res.json({
+        success: true,
+        message: 'Prayer completed successfully',
+        data: result
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * Get prayer logs
+   */
+  async getPrayerLogs(req, res, next) {
+    try {
+      const userId = req.user.id;
+      const { date, startDate, endDate } = req.query;
+
+      const logs = await amolService.getPrayerLogs(userId, {
+        date,
+        startDate,
+        endDate
+      });
+
+      res.json({
+        success: true,
+        message: 'Prayer logs retrieved successfully',
+        data: logs
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * Get available Dhikrs (Sets)
+   */
+  async getDhikrs(req, res, next) {
+    try {
+      const dhikrs = await amolService.getDhikrs();
+      res.json({
+        success: true,
+        message: 'Dhikrs retrieved successfully',
+        data: dhikrs
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * Complete Dhikr
+   */
+  async completeDhikr(req, res, next) {
+    try {
+      const userId = req.user.id;
+      const { amolId, count, date } = req.body;
+
+      const result = await amolService.completeDhikr(userId, {
+        amolId,
+        count,
+        date
+      });
+
+      res.json({
+        success: true,
+        message: 'Dhikr completed successfully',
+        data: result
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * Get Dhikr Logs
+   */
+  async getDhikrLogs(req, res, next) {
+    try {
+      const userId = req.user.id;
+      const { dhikrId, date, startDate, endDate } = req.query;
+
+      const logs = await amolService.getDhikrLogs(userId, {
+        dhikrId,
+        date,
+        startDate,
+        endDate
+      });
+
+      res.json({
+        success: true,
+        message: 'Dhikr logs retrieved successfully',
+        data: logs
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * Delete Dhikr Log
+   */
+  async deleteDhikrLog(req, res, next) {
+    try {
+      const userId = req.user.id;
+      const { logId } = req.params;
+
+      await amolService.deleteDhikrLog(userId, logId);
+
+      res.json({
+        success: true,
+        message: 'Dhikr log deleted successfully'
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
    * Create an Amol group
    */
   async createAmolGroup(req, res, next) {
