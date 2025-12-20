@@ -465,6 +465,26 @@ class AmolController {
   }
 
   /**
+   * Finish Amol (set to 100% complete)
+   */
+  async finishAmol(req, res, next) {
+    try {
+      const { id } = req.params;
+      const userId = req.user.id;
+      
+      const completion = await amolService.markCompletion(userId, id, { setProgress: 100 });
+
+      res.json({
+        success: true,
+        message: 'Amol finished successfully',
+        data: completion
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
    * Increment Amol progress (for incremental completion types like Dhikr)
    */
   async incrementProgress(req, res, next) {

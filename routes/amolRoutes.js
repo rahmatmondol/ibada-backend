@@ -72,6 +72,13 @@ router.post('/:id/complete',
   asyncHandler(amolController.markCompletion)
 );
 
+router.post('/:id/finish',
+  authenticateToken,
+  requireVerification,
+  completionRateLimit,
+  asyncHandler(amolController.finishAmol)
+);
+
 // get user quran progress
 router.get('/quran/progress',
   authenticateToken,

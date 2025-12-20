@@ -349,8 +349,8 @@ const validateAmol = [
 
   body('amolType')
     .optional()
-    .isIn(['quran', 'dhikr', 'prayer', 'duas'])
-    .withMessage('Amol type must be one of: quran, dhikr, prayer, duas'),
+    .isIn(['quran', 'dhikr', 'prayer', 'duas', 'action'])
+    .withMessage('Amol type must be one of: quran, dhikr, prayer, duas, action'),
 
   body('targetUnit')
     .optional()
@@ -359,8 +359,8 @@ const validateAmol = [
 
   body('completionType')
     .optional()
-    .isIn(['reset', 'daily_reset', 'time_restricted', 'read'])
-    .withMessage('Completion type must be one of: reset, daily_reset, time_restricted, read'),
+    .isIn(['reset', 'daily_reset', 'time_restricted', 'read','action'])
+    .withMessage('Completion type must be one of: reset, daily_reset, time_restricted, read, action'),
 
   body('isActive')
     .optional()
