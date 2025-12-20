@@ -52,6 +52,12 @@ router.get('/my-amols',
   asyncHandler(amolController.getUserAmols)
 );
 
+router.get('/today',
+  authenticateToken,
+  amolRateLimit,
+  asyncHandler(amolController.getTodayAmols)
+);
+
 router.get('/my-points',
   authenticateToken,
   amolRateLimit,
@@ -245,6 +251,20 @@ router.delete('/user/dhikr/logs/:logId',
   authenticateToken,
   amolRateLimit,
   asyncHandler(amolController.deleteDhikrLog)
+);
+
+// Dua endpoints
+router.get('/:userAmolId/duas',
+  authenticateToken,
+  amolRateLimit,
+  asyncHandler(amolController.getUserAmolDuas)
+);
+
+router.post('/:userAmolId/duas/:duaId/complete',
+  authenticateToken,
+  requireVerification,
+  amolRateLimit,
+  asyncHandler(amolController.completeDuaAyah)
 );
 
 // Group participation endpoints

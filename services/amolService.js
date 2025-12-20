@@ -131,6 +131,9 @@ class AmolService {
               targetCount: true,
             }
           },
+          duas: {
+             orderBy: { orderIndex: 'asc' }
+          },
           userAmols: {
             where: {
               userId: userId
@@ -604,7 +607,7 @@ class AmolService {
    */
   async createAmol(amolData) {
     try {
-      const { dhikrs, dhikr, ...data } = amolData; // Extract dhikrs (array) or dhikr (obj)
+      const { dhikrs, dhikr, duas, ...data } = amolData; // Extract dhikrs (array) or dhikr (obj) or duas (array)
 
       // Determine Dhikr creation data
       let dhikrCreateInput = null;
@@ -635,13 +638,36 @@ class AmolService {
         };
       }
 
+      // Determine Duas creation data
+      let duaCreateInput = [];
+      if (data.amolType === 'dua' || data.amolType === 'duas') {
+          if (duas && Array.isArray(duas)) {
+              duaCreateInput = duas.map((d, index) => ({
+                  orderIndex: d.orderIndex || index,
+                  label: d.label,
+                  text: d.text,
+                  translation: d.translation,
+                  reference: d.reference,
+                  quranAyahId: d.quranAyahId,
+                  surahNumber: d.surahNumber,
+                  ayahNumber: d.ayahNumber
+              }));
+          }
+      }
+
       const amol = await prisma.amol.create({
         data: {
           ...data,
+          targetCount: parseInt(data.targetCount || 0),
           ...(dhikrCreateInput && {
             dhikr: {
               create: dhikrCreateInput
             }
+          }),
+          ...(duaCreateInput.length > 0 && {
+              duas: {
+                  create: duaCreateInput
+              }
           })
         },
         include: {
@@ -1080,6 +1106,167 @@ class AmolService {
   }
 
   /**
+   * Get Today's Amols for User
+   */
+  async getTodayAmols(userId) {
+    try {
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+
+      // Fetch all user amols
+      const userAmols = await prisma.userAmol.findMany({
+        where: { userId },
+        include: {
+          amol: {
+            include: {
+              category: true,
+              dhikr: true,
+              duas: {
+                orderBy: { orderIndex: 'asc' }
+              }
+            }
+          },
+          duaProgress: {
+             where: {
+               // We could filter progress here, but easier to process in memory for daily reset logic
+             }
+          }
+        },
+        orderBy: {
+          startedAt: 'desc'
+        }
+      });
+
+      const todayAmols = userAmols.map(ua => {
+        const amol = ua.amol;
+        const lastCompleted = ua.lastCompletedDate ? new Date(ua.lastCompletedDate) : null;
+        let isCompletedToday = false;
+
+        if (lastCompleted) {
+          const lc = new Date(lastCompleted);
+          lc.setHours(0, 0, 0, 0);
+          if (lc.getTime() === today.getTime()) {
+            isCompletedToday = true;
+          }
+        }
+
+        // Determine status and progress for today
+        let status = 'active';
+        let displayProgress = ua.currentProgress;
+        let isCompleted = ua.isCompleted;
+
+        // Logic for Daily Reset Amols (Dhikr, Dua, etc)
+        // If completionType is 'daily_reset' OR 'incremental' (Dhikr is usually incremental but treated as daily task?)
+        // Actually, Dhikr usually has a target count. If I do it today, I want to do it tomorrow too.
+        // So effectively it behaves like daily_reset for the purpose of "Today's List".
+        
+        // Let's assume all Amols in "Today" list are meant to be actionable today unless one-time completed.
+        
+        const isDaily = amol.completionType === 'daily_reset' || amol.amolType === 'dhikr' || amol.amolType === 'dua';
+        
+        if (isDaily) {
+          // If it's a daily task
+          if (isCompletedToday) {
+            status = 'completed';
+            isCompleted = true;
+            // progress is whatever it is (likely 100% or target)
+          } else {
+            // Not completed today
+            status = 'active';
+            isCompleted = false;
+            
+            // Check if progress should be reset for display
+            // If the last update was before today, reset progress to 0
+            const updatedAt = new Date(ua.updatedAt);
+            updatedAt.setHours(0, 0, 0, 0);
+            
+            if (updatedAt.getTime() < today.getTime()) {
+               displayProgress = 0;
+            }
+          }
+        } else {
+          // Non-daily (One-time, etc)
+          if (ua.isCompleted) {
+            status = 'completed';
+            isCompleted = true;
+          }
+        }
+
+        // Calculate Dua specific progress if applicable
+        let duaProgress = null;
+        if (amol.duas && amol.duas.length > 0) {
+           // If it's a new day and not completed today, we might want to show 0/Total
+           // We need to map `duaProgress` from DB
+           const progressMap = new Map(ua.duaProgress.map(p => [p.amolDuaId, p.isCompleted]));
+           
+           // If we are resetting for today (isDaily && !isCompletedToday && old update), 
+           // we should probably effectively show 0 completed items.
+           // However, `UserDuaProgress` records persist. 
+           // If we want daily reset for Duas, we'd need to clear `UserDuaProgress` or timestamp them?
+           // The current `UserDuaProgress` has `completedAt`.
+           // We can check `completedAt` for each dua item.
+           
+           const duasWithStatus = amol.duas.map(d => {
+              const p = ua.duaProgress.find(dp => dp.amolDuaId === d.id);
+              let duaCompleted = false;
+              if (p && p.isCompleted) {
+                 if (isDaily) {
+                    const dDate = new Date(p.completedAt || p.updatedAt);
+                    dDate.setHours(0,0,0,0);
+                    if (dDate.getTime() === today.getTime()) {
+                       duaCompleted = true;
+                    }
+                 } else {
+                    duaCompleted = true;
+                 }
+              }
+              return { ...d, isCompleted: duaCompleted };
+           });
+           
+           const completedCount = duasWithStatus.filter(d => d.isCompleted).length;
+           displayProgress = amol.duas.length > 0 ? (completedCount / amol.duas.length) * 100 : 0;
+           duaProgress = {
+              total: amol.duas.length,
+              completed: completedCount,
+              items: duasWithStatus
+           };
+        }
+
+        return {
+          id: ua.id,
+          amolId: amol.id,
+          title: amol.title,
+          description: amol.description,
+          type: amol.amolType,
+          targetCount: amol.targetCount,
+          currentProgress: Math.round(displayProgress),
+          isCompleted,
+          isCompletedToday,
+          pointsEarned: ua.pointsEarned,
+          category: amol.category,
+          imageUrl: amol.imageUrl ? generateImageUrl(amol.imageUrl) : null,
+          dhikr: amol.dhikr,
+          duas: duaProgress ? duaProgress.items : [],
+          duaProgressSummary: duaProgress ? { total: duaProgress.total, completed: duaProgress.completed } : null
+        };
+      });
+
+      // Filter out non-recurring completed tasks from previous days
+      return todayAmols.filter(a => {
+         if (a.isCompleted && !a.isCompletedToday) {
+             // Completed in past, and not daily reset -> hide
+             return false;
+         }
+         return true;
+      });
+
+    } catch (error) {
+      console.error('Get Today Amols Error:', error);
+      throw new ApiError(500, 'Failed to fetch today amols', ErrorCodes.DATABASE_ERROR);
+    }
+  }
+
+  /**
    * Join an Amol
    */
   async joinAmol(userId, amolId, scheduleData) {
@@ -1276,8 +1463,7 @@ class AmolService {
       const updateData = {
           currentProgress: newProgress,
           isCompleted,
-          completedAt: isCompleted ? new Date() : null,
-          lastActivityAt: new Date()
+          completedAt: isCompleted ? new Date() : null
       };
 
       // Reset logic for 'reset' type: if completed, we might want to allow it to be 'completed' again immediately 
@@ -2352,6 +2538,165 @@ class AmolService {
     });
 
     return true;
+  }
+
+  /**
+   * Get User Amol Duas and Progress
+   */
+  async getUserAmolDuas(userId, userAmolId) {
+    const userAmol = await prisma.userAmol.findFirst({
+      where: {
+        id: userAmolId,
+        userId
+      },
+      include: {
+        amol: {
+          include: {
+            duas: {
+              orderBy: {
+                orderIndex: 'asc'
+              }
+            }
+          }
+        },
+        duaProgress: true
+      }
+    });
+
+    if (!userAmol) {
+      throw new ApiError(404, 'User Amol not found', ErrorCodes.NOT_FOUND);
+    }
+
+    // Map progress to duas
+    const progressMap = new Map();
+    userAmol.duaProgress.forEach(p => {
+      progressMap.set(p.amolDuaId, p.isCompleted);
+    });
+
+    const duasWithProgress = userAmol.amol.duas.map(dua => ({
+      ...dua,
+      isCompleted: progressMap.get(dua.id) || false
+    }));
+
+    // Calculate overall progress
+    const totalDuas = duasWithProgress.length;
+    const completedDuas = duasWithProgress.filter(d => d.isCompleted).length;
+    const progressPercentage = totalDuas > 0 ? (completedDuas / totalDuas) * 100 : 0;
+
+    return {
+      duas: duasWithProgress,
+      totalDuas,
+      completedDuas,
+      progressPercentage,
+      isAmolCompleted: userAmol.isCompleted
+    };
+  }
+
+  /**
+   * Complete a Dua Ayah
+   */
+  async completeDuaAyah(userId, userAmolId, duaId) {
+    // Verify ownership
+    const userAmol = await prisma.userAmol.findFirst({
+      where: {
+        id: userAmolId,
+        userId
+      },
+      include: {
+        amol: {
+          include: {
+            duas: true
+          }
+        }
+      }
+    });
+
+    if (!userAmol) {
+      throw new ApiError(404, 'User Amol not found', ErrorCodes.NOT_FOUND);
+    }
+
+    // Verify Dua exists in this Amol
+    const dua = userAmol.amol.duas.find(d => d.id === duaId);
+    if (!dua) {
+      throw new ApiError(404, 'Dua not found in this Amol', ErrorCodes.NOT_FOUND);
+    }
+
+    // Upsert progress
+    await prisma.userDuaProgress.upsert({
+      where: {
+        userAmolId_amolDuaId: {
+          userAmolId,
+          amolDuaId: duaId
+        }
+      },
+      update: {
+        isCompleted: true,
+        completedAt: new Date()
+      },
+      create: {
+        userAmolId,
+        amolDuaId: duaId,
+        isCompleted: true,
+        completedAt: new Date()
+      }
+    });
+
+    // Check overall progress
+    const allProgress = await prisma.userDuaProgress.findMany({
+      where: {
+        userAmolId,
+        isCompleted: true
+      }
+    });
+
+    const completedCount = allProgress.length; // This might count duplicates if data integrity issue, but unique constraint prevents it
+    // Wait, allProgress query above fetches ALL completed for this userAmol.
+    // userAmol.amol.duas has all required duas.
+    // Need to check if ALL required are completed.
+    
+    // Better way: Count completed distinct duaIds that belong to this amol
+    // Since unique constraint exists on userAmolId_amolDuaId, count is safe.
+    
+    const totalRequired = userAmol.amol.duas.length;
+    const isAllCompleted = completedCount >= totalRequired;
+
+    // Update UserAmol progress
+    const updateData = {
+      currentProgress: completedCount, // Store count of completed ayahs
+      lastCompletedDate: new Date()
+    };
+
+    if (isAllCompleted && !userAmol.isCompleted) {
+      updateData.isCompleted = true;
+      updateData.completedAt = new Date();
+      updateData.pointsEarned = userAmol.pointsEarned + userAmol.amol.rewardPoints;
+
+      // Award points to user
+      await prisma.user.update({
+        where: { id: userId },
+        data: {
+          totalPoints: {
+            increment: userAmol.amol.rewardPoints
+          }
+        }
+      });
+    }
+
+    const updatedUserAmol = await prisma.userAmol.update({
+      where: { id: userAmolId },
+      data: updateData
+    });
+
+    return {
+      success: true,
+      duaId,
+      isCompleted: true,
+      amolProgress: {
+        total: totalRequired,
+        completed: completedCount,
+        isAmolCompleted: updatedUserAmol.isCompleted
+      }
+    };
   }
 
   /**

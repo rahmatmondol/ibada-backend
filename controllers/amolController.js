@@ -36,6 +36,24 @@ class AmolController {
   }
 
   /**
+   * Get Today's Amols
+   */
+  async getTodayAmols(req, res, next) {
+    try {
+      const userId = req.user.id;
+      const amols = await amolService.getTodayAmols(userId);
+
+      res.json({
+        success: true,
+        message: 'Today amols retrieved successfully',
+        data: amols
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
    * Get a specific Amol by ID
    */
   async getAmol(req, res, next) {
@@ -884,6 +902,46 @@ class AmolController {
       res.json({
         success: true,
         message: 'Dhikr log deleted successfully'
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * Get User Amol Duas and Progress
+   */
+  async getUserAmolDuas(req, res, next) {
+    try {
+      const userId = req.user.id;
+      const { userAmolId } = req.params;
+
+      const result = await amolService.getUserAmolDuas(userId, userAmolId);
+
+      res.json({
+        success: true,
+        message: 'Amol Duas retrieved successfully',
+        data: result
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * Complete a Dua Ayah
+   */
+  async completeDuaAyah(req, res, next) {
+    try {
+      const userId = req.user.id;
+      const { userAmolId, duaId } = req.params;
+
+      const result = await amolService.completeDuaAyah(userId, userAmolId, duaId);
+
+      res.json({
+        success: true,
+        message: 'Dua Ayah completed successfully',
+        data: result
       });
     } catch (error) {
       next(error);

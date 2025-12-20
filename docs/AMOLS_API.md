@@ -20,6 +20,7 @@ Base URL: `/api/v1/amols`
 - GET `/available` — list available Amols to join
 - POST `/:id/join` — join an Amol
 - GET `/my-amols` — list user’s Amols
+- GET `/today` — list user's active Amols for today (with daily reset logic)
 - GET `/my-points` — get total points and completion history
 - POST `/:id/complete` — mark Amol complete
 - GET `/:id/progress` — get progress status
@@ -43,4 +44,6 @@ Base URL: `/api/v1/amols`
 - GET `/categories` — list public categories
 - GET `/:id` — public Amol detail
 - PUT `/:id/increment` — increment progress for incremental Amol
+- GET `/:userAmolId/duas` — list duas/ayahs for a joined Amol with progress
+- POST `/:userAmolId/duas/:duaId/complete` — mark specific dua ayah as completed
 

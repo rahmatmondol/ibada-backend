@@ -36,8 +36,8 @@ class AmolAdminController {
       const amolData = {
         ...validAmolData,
         amolType: amolType || 'one_time',
-        targetCount: parseInt(validAmolData.targetCount),
-        rewardPoints: parseInt(validAmolData.rewardPoints)
+        targetCount: parseInt(validAmolData.targetCount || 0),
+        rewardPoints: parseInt(validAmolData.rewardPoints || 0)
       };
       if (validAmolData.isActive !== undefined) amolData.isActive = String(validAmolData.isActive) === 'true';
       if (validAmolData.canGroup !== undefined) amolData.canGroup = String(validAmolData.canGroup) === 'true';

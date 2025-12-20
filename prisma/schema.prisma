@@ -615,6 +615,7 @@ model Amol {
   quranSelections  AmolQuranSelection[]
   juzSelections    AmolJuzSelection[]
   dhikr            Dhikr?
+  duas             AmolDua[]
 
   @@map("amols")
 }
@@ -634,6 +635,47 @@ model Dhikr {
   logs          DhikrLog[]
 
   @@map("dhikrs")
+}
+
+// Dua model
+model AmolDua {
+  id            String    @id @default(cuid())
+  amolId        String    @map("amol_id")
+  orderIndex    Int       @default(0) @map("order_index")
+  label         String?   // e.g. "Rabbana..."
+  text          String    @map("arabic_text") // Arabic text
+  translation   String?
+  reference     String?
+  
+  // Optional link to standard Quran Ayah
+  quranAyahId   String?   @map("quran_ayah_id")
+  surahNumber   Int?      @map("surah_number")
+  ayahNumber    Int?      @map("ayah_number")
+
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  amol          Amol      @relation(fields: [amolId], references: [id], onDelete: Cascade)
+  progress      UserDuaProgress[]
+
+  @@map("amol_duas")
+}
+
+// User Dua Progress model
+model UserDuaProgress {
+  id            String    @id @default(cuid())
+  userAmolId    String    @map("user_amol_id")
+  amolDuaId     String    @map("amol_dua_id")
+  isCompleted   Boolean   @default(false) @map("is_completed")
+  completedAt   DateTime? @map("completed_at")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  userAmol      UserAmol  @relation(fields: [userAmolId], references: [id], onDelete: Cascade)
+  dua           AmolDua   @relation(fields: [amolDuaId], references: [id], onDelete: Cascade)
+
+  @@unique([userAmolId, amolDuaId])
+  @@map("user_dua_progress")
 }
 
 // Dhikr Log model
@@ -671,6 +713,7 @@ model UserAmol {
   schedules             UserAmolSchedule[]
   reminders             UserAmolReminder[]
   prayerCompletions     DailyPrayerCompletion[]
+  duaProgress           UserDuaProgress[]
 
   @@unique([userId, amolId])
   @@map("user_amols")
