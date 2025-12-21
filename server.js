@@ -27,6 +27,7 @@ const amolRoutes = require('./routes/amolRoutes');
 const amolAdminRoutes = require('./routes/amolAdminRoutes');
 const quranGroupRoutes = require('./routes/quranGroupRoutes');
 const ywtlRoutes = require('./routes/ywtlRoutes');
+const mcpRoutes = require('./routes/mcpRoutes');
 
 // Import Socket.IO handlers
 const AIChatSocket = require('./sockets/aiChatSocket');
@@ -75,8 +76,23 @@ app.use(cors(corsOptions));
 
 // General middleware
 app.use(compression());
-app.use(express.json({ limit: '10mb' }));
-app.use(express.urlencoded({ extended: true, limit: '10mb' }));
+
+// Skip body parsing for MCP routes to allow SDK to handle streaming
+app.use((req, res, next) => {
+  if (req.path.startsWith('/api/v1/mcp')) {
+    next();
+  } else {
+    express.json({ limit: '10mb' })(req, res, next);
+  }
+});
+
+app.use((req, res, next) => {
+  if (req.path.startsWith('/api/v1/mcp')) {
+    next();
+  } else {
+    express.urlencoded({ extended: true, limit: '10mb' })(req, res, next);
+  }
+});
 
 // Serve static files for uploads
 app.use('/uploads', express.static('uploads'));
@@ -131,6 +147,7 @@ app.use(`/api/${apiVersion}/amols`, amolRoutes);
 app.use(`/api/${apiVersion}/admin`, amolAdminRoutes);
 app.use(`/api/${apiVersion}/quran-groups`, quranGroupRoutes);
 app.use(`/api/${apiVersion}/ywtl`, ywtlRoutes);
+app.use(`/api/${apiVersion}/mcp`, mcpRoutes);
 
 
 // Welcome route

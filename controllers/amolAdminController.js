@@ -1,8 +1,21 @@
+const { amolAdminSystemPrompt, amolAdminTools } = require('../services/amolAiContext');
 const amolAdminService = require('../services/amolAdminService');
 const { ApiError } = require('../utils/apiError');
 const { generateImageUrl } = require('../middleware/upload');
 
 class AmolAdminController {
+  async getAiContext(req, res, next) {
+    try {
+      res.json({
+        success: true,
+        data: {
+          systemPrompt: amolAdminSystemPrompt,
+          tools: amolAdminTools
+        }
+      });
+    } catch (error) { next(error); }
+  }
+
   async getAmols(req, res, next) {
     try {
       const { page = 1, limit = 20, category, type, search, status } = req.query;

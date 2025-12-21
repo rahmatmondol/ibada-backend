@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "ibadah-remote": {
+      "command": "node",
+      "args": [
+        "${workspaceFolder}/scripts/mcp-remote-bridge.js"
+      ],
+      "env": {
+        "MCP_REMOTE_URL": "http://72.60.125.207/api/v1/mcp"
+      }
+    }
+  }
+}

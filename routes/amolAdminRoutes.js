@@ -19,6 +19,13 @@ const adminRateLimit = rateLimit({
   legacyHeaders: false
 });
 
+router.get('/ai-context',
+  authenticateToken,
+  requireAdmin,
+  adminRateLimit,
+  asyncHandler(amolAdminController.getAiContext)
+);
+
 router.post('/amols',
   authenticateToken,
   requireAdmin,
