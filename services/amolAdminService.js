@@ -15,6 +15,7 @@ class AmolAdminService {
   getSubCategories(categoryId) { return amolService.getSubCategories(categoryId); }
   getAllSubCategories() { return amolService.getAllSubCategories(); }
   getCategory(id) { return amolService.getCategory(id); }
+  getSubCategory(id) { return amolService.getSubCategory(id); }
   createCategory(data) { return amolService.createCategory(data); }
   createSubCategory(data) { return amolService.createSubCategory(data); }
   updateCategory(id, data) { return amolService.updateCategory(id, data); }

@@ -108,6 +108,13 @@ router.get('/categories/:id',
   asyncHandler(amolAdminController.getAmolCategory)
 );
 
+router.get('/subcategories/:id',
+  authenticateToken,
+  requireAdmin,
+  adminRateLimit,
+  asyncHandler(amolAdminController.getAmolSubCategory)
+);
+
 // Subcategory routes
 router.post('/subcategories',
   authenticateToken,

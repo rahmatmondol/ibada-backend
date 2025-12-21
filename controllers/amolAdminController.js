@@ -114,6 +114,14 @@ class AmolAdminController {
     } catch (error) { next(error); }
   }
 
+  async getAmolSubCategory(req, res, next) {
+    try {
+      const { id } = req.params;
+      const subCategory = await amolAdminService.getSubCategory(id);
+      res.json({ success: true, message: 'Amol subcategory retrieved successfully', data: subCategory });
+    } catch (error) { next(error); }
+  }
+
   async createAmolCategory(req, res, next) {
     try {
       const categoryData = req.body;

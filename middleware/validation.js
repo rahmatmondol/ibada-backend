@@ -320,7 +320,7 @@ const validateAmol = [
   body('description')
     .optional()
     .trim()
-    .isLength({ min: 10, max: 1000 })
+    .isLength({ min: 10, max: 25000 })
     .withMessage('Description must be between 10 and 1000 characters'),
 
   body('categoryId')
@@ -359,8 +359,8 @@ const validateAmol = [
 
   body('completionType')
     .optional()
-    .isIn(['reset', 'daily_reset', 'time_restricted', 'read','action'])
-    .withMessage('Completion type must be one of: reset, daily_reset, time_restricted, read, action'),
+    .isIn(['one_time', 'daily_reset', 'weekly_reset', 'monthly_reset'])
+    .withMessage('Completion type must be one of: one_time, daily_reset, weekly_reset, monthly_reset'),
 
   body('isActive')
     .optional()

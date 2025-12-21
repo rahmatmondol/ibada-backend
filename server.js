@@ -26,6 +26,7 @@ const aiChatRoutes = require('./routes/aiChatRoutes');
 const amolRoutes = require('./routes/amolRoutes');
 const amolAdminRoutes = require('./routes/amolAdminRoutes');
 const quranGroupRoutes = require('./routes/quranGroupRoutes');
+const quranRoutes = require('./routes/quranRoutes');
 const ywtlRoutes = require('./routes/ywtlRoutes');
 const mcpRoutes = require('./routes/mcpRoutes');
 
@@ -82,7 +83,7 @@ app.use((req, res, next) => {
   if (req.path.startsWith('/api/v1/mcp')) {
     next();
   } else {
-    express.json({ limit: '10mb' })(req, res, next);
+    express.json({ limit: '100mb' })(req, res, next);
   }
 });
 
@@ -90,7 +91,7 @@ app.use((req, res, next) => {
   if (req.path.startsWith('/api/v1/mcp')) {
     next();
   } else {
-    express.urlencoded({ extended: true, limit: '10mb' })(req, res, next);
+    express.urlencoded({ extended: true, limit: '100mb' })(req, res, next);
   }
 });
 
@@ -146,6 +147,7 @@ app.use(`/api/${apiVersion}/ai-chat`, aiChatRoutes);
 app.use(`/api/${apiVersion}/amols`, amolRoutes);
 app.use(`/api/${apiVersion}/admin`, amolAdminRoutes);
 app.use(`/api/${apiVersion}/quran-groups`, quranGroupRoutes);
+app.use(`/api/${apiVersion}/quran`, quranRoutes);
 app.use(`/api/${apiVersion}/ywtl`, ywtlRoutes);
 app.use(`/api/${apiVersion}/mcp`, mcpRoutes);
 
