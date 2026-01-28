@@ -19,7 +19,6 @@ const userRoutes = require('./routes/userRoutes');
 const prayerRoutes = require('./routes/prayerRoutes');
 const notificationRoutes = require('./routes/notificationRoutes');
 const tasbihRoutes = require('./routes/islamicToolsRoutes');
-const communityRoutes = require('./routes/communityRoutes');
 const preferencesRoutes = require('./routes/preferencesRoutes');
 const subscriptionRoutes = require('./routes/subscriptionRoutes');
 const aiChatRoutes = require('./routes/aiChatRoutes');
@@ -29,6 +28,7 @@ const quranGroupRoutes = require('./routes/quranGroupRoutes');
 const quranRoutes = require('./routes/quranRoutes');
 const ywtlRoutes = require('./routes/ywtlRoutes');
 const mcpRoutes = require('./routes/mcpRoutes');
+const masjidRoutes = require('./routes/masjidRoutes');
 
 // Import Socket.IO handlers
 const AIChatSocket = require('./sockets/aiChatSocket');
@@ -140,7 +140,7 @@ app.use(`/api/${apiVersion}/users`, userRoutes);
 app.use(`/api/${apiVersion}/prayers`, prayerRoutes);
 app.use(`/api/${apiVersion}/notifications`, notificationRoutes);
 app.use(`/api/${apiVersion}/tasbih`, tasbihRoutes);
-app.use(`/api/${apiVersion}/community`, communityRoutes);
+app.use(`/api/${apiVersion}/masjids`, masjidRoutes);
 app.use(`/api/${apiVersion}/preferences`, preferencesRoutes);
 app.use(`/api/${apiVersion}/subscriptions`, subscriptionRoutes);
 app.use(`/api/${apiVersion}/ai-chat`, aiChatRoutes);

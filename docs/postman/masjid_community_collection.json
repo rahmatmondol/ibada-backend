@@ -1,0 +1,438 @@
+{
+	"info": {
+		"_postman_id": "d2e3f4g5-6h7i-8j9k-0l1m-2n3o4p5q6r7s",
+		"name": "Ibadah Masjid Community API",
+		"description": "Collection for Ibadah Backend Masjid Community Features",
+		"schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+	},
+	"item": [
+		{
+			"name": "Masjid Management",
+			"item": [
+				{
+					"name": "Create Masjid",
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Authorization",
+								"value": "Bearer {{token}}",
+								"type": "text"
+							}
+						],
+						"body": {
+							"mode": "formdata",
+							"formdata": [
+								{
+									"key": "name",
+									"value": "Masjid Al-Noor",
+									"type": "text"
+								},
+								{
+									"key": "description",
+									"value": "The central mosque of the city.",
+									"type": "text"
+								},
+								{
+									"key": "address",
+									"value": "123 Main St",
+									"type": "text"
+								},
+								{
+									"key": "city",
+									"value": "New York",
+									"type": "text"
+								},
+								{
+									"key": "country",
+									"value": "USA",
+									"type": "text"
+								},
+								{
+									"key": "location",
+									"value": "{\"lat\": 40.7128, \"lng\": -74.0060}",
+									"type": "text"
+								},
+								{
+									"key": "masjidCover",
+									"type": "file",
+									"src": []
+								}
+							]
+						},
+						"url": {
+							"raw": "{{base_url}}/api/v1/masjids",
+							"host": [
+								"{{base_url}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"masjids"
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Join Masjid",
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Authorization",
+								"value": "Bearer {{token}}",
+								"type": "text"
+							}
+						],
+						"url": {
+							"raw": "{{base_url}}/api/v1/masjids/:masjidId/join",
+							"host": [
+								"{{base_url}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"masjids",
+								":masjidId",
+								"join"
+							],
+							"variable": [
+								{
+									"key": "masjidId",
+									"value": ""
+								}
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Leave Masjid",
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Authorization",
+								"value": "Bearer {{token}}",
+								"type": "text"
+							}
+						],
+						"url": {
+							"raw": "{{base_url}}/api/v1/masjids/:masjidId/leave",
+							"host": [
+								"{{base_url}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"masjids",
+								":masjidId",
+								"leave"
+							],
+							"variable": [
+								{
+									"key": "masjidId",
+									"value": ""
+								}
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Get My Masjids",
+					"request": {
+						"method": "GET",
+						"header": [
+							{
+								"key": "Authorization",
+								"value": "Bearer {{token}}",
+								"type": "text"
+							}
+						],
+						"url": {
+							"raw": "{{base_url}}/api/v1/masjids/my-masjids",
+							"host": [
+								"{{base_url}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"masjids",
+								"my-masjids"
+							]
+						}
+					},
+					"response": []
+				}
+			]
+		},
+		{
+			"name": "Feed & Posts",
+			"item": [
+				{
+					"name": "Get Feed (All/Filtered)",
+					"request": {
+						"method": "GET",
+						"header": [
+							{
+								"key": "Authorization",
+								"value": "Bearer {{token}}",
+								"type": "text"
+							}
+						],
+						"url": {
+							"raw": "{{base_url}}/api/v1/masjids/posts?page=1&limit=20&masjidId=&type=",
+							"host": [
+								"{{base_url}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"masjids",
+								"posts"
+							],
+							"query": [
+								{
+									"key": "page",
+									"value": "1"
+								},
+								{
+									"key": "limit",
+									"value": "20"
+								},
+								{
+									"key": "masjidId",
+									"value": "",
+									"description": "Optional: Filter by Masjid ID"
+								},
+								{
+									"key": "type",
+									"value": "",
+									"description": "Optional: Filter by type (ANNOUNCEMENT, EVENT, etc.)"
+								}
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Create Announcement",
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Authorization",
+								"value": "Bearer {{token}}",
+								"type": "text"
+							}
+						],
+						"body": {
+							"mode": "formdata",
+							"formdata": [
+								{
+									"key": "masjidId",
+									"value": "{{masjid_id}}",
+									"type": "text"
+								},
+								{
+									"key": "title",
+									"value": "Jummah Prayer Update",
+									"type": "text"
+								},
+								{
+									"key": "content",
+									"value": "Khutbah will start at 1:15 PM this week.",
+									"type": "text"
+								},
+								{
+									"key": "postType",
+									"value": "ANNOUNCEMENT",
+									"type": "text"
+								},
+								{
+									"key": "masjidImage",
+									"type": "file",
+									"src": []
+								}
+							]
+						},
+						"url": {
+							"raw": "{{base_url}}/api/v1/masjids/posts",
+							"host": [
+								"{{base_url}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"masjids",
+								"posts"
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Create Event",
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Authorization",
+								"value": "Bearer {{token}}",
+								"type": "text"
+							}
+						],
+						"body": {
+							"mode": "formdata",
+							"formdata": [
+								{
+									"key": "masjidId",
+									"value": "{{masjid_id}}",
+									"type": "text"
+								},
+								{
+									"key": "title",
+									"value": "Weekly Halaqa",
+									"type": "text"
+								},
+								{
+									"key": "content",
+									"value": "Join us for a discussion on Seerah.",
+									"type": "text"
+								},
+								{
+									"key": "postType",
+									"value": "EVENT",
+									"type": "text"
+								},
+								{
+									"key": "eventData",
+									"value": "{\"startTime\": \"2024-03-10T18:00:00Z\", \"endTime\": \"2024-03-10T20:00:00Z\", \"location\": \"Main Hall\", \"isOnline\": false}",
+									"type": "text"
+								}
+							]
+						},
+						"url": {
+							"raw": "{{base_url}}/api/v1/masjids/posts",
+							"host": [
+								"{{base_url}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"masjids",
+								"posts"
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Create Campaign",
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Authorization",
+								"value": "Bearer {{token}}",
+								"type": "text"
+							}
+						],
+						"body": {
+							"mode": "formdata",
+							"formdata": [
+								{
+									"key": "masjidId",
+									"value": "{{masjid_id}}",
+									"type": "text"
+								},
+								{
+									"key": "title",
+									"value": "Ramadan Fundraiser",
+									"type": "text"
+								},
+								{
+									"key": "content",
+									"value": "Help us prepare for Ramadan Iftars.",
+									"type": "text"
+								},
+								{
+									"key": "postType",
+									"value": "CAMPAIGN",
+									"type": "text"
+								},
+								{
+									"key": "campaignData",
+									"value": "{\"targetAmount\": 5000, \"startDate\": \"2024-03-01T00:00:00Z\", \"endDate\": \"2024-04-09T00:00:00Z\"}",
+									"type": "text"
+								}
+							]
+						},
+						"url": {
+							"raw": "{{base_url}}/api/v1/masjids/posts",
+							"host": [
+								"{{base_url}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"masjids",
+								"posts"
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Get Single Post",
+					"request": {
+						"method": "GET",
+						"header": [
+							{
+								"key": "Authorization",
+								"value": "Bearer {{token}}",
+								"type": "text"
+							}
+						],
+						"url": {
+							"raw": "{{base_url}}/api/v1/masjids/posts/:postId",
+							"host": [
+								"{{base_url}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"masjids",
+								"posts",
+								":postId"
+							],
+							"variable": [
+								{
+									"key": "postId",
+									"value": ""
+								}
+							]
+						}
+					},
+					"response": []
+				}
+			]
+		}
+	],
+	"variable": [
+		{
+			"key": "base_url",
+			"value": "http://localhost:3000"
+		},
+		{
+			"key": "token",
+			"value": "YOUR_JWT_TOKEN_HERE"
+		},
+		{
+			"key": "masjid_id",
+			"value": "PLACEHOLDER_MASJID_ID"
+		}
+	]
+}

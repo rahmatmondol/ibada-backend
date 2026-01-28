@@ -8,6 +8,8 @@ const uploadsDir = path.join(__dirname, '../uploads');
 const profilePicturesDir = path.join(uploadsDir, 'profile-images');
 const amolImagesDir = path.join(uploadsDir, 'amol-images');
 const communityImagesDir = path.join(uploadsDir, 'community-images');
+const masjidImagesDir = path.join(uploadsDir, 'masjid-images');
+const masjidCoversDir = path.join(uploadsDir, 'masjid-covers');
 const ayahAudioDir = path.join(uploadsDir, 'ayah-audio');
 const ywtlVideosDir = path.join(uploadsDir, 'ywtl-videos');
 
@@ -25,6 +27,14 @@ if (!fs.existsSync(amolImagesDir)) {
 
 if (!fs.existsSync(communityImagesDir)) {
   fs.mkdirSync(communityImagesDir, { recursive: true });
+}
+
+if (!fs.existsSync(masjidImagesDir)) {
+  fs.mkdirSync(masjidImagesDir, { recursive: true });
+}
+
+if (!fs.existsSync(masjidCoversDir)) {
+  fs.mkdirSync(masjidCoversDir, { recursive: true });
 }
 
 if (!fs.existsSync(ayahAudioDir)) {
@@ -45,6 +55,10 @@ const storage = multer.diskStorage({
       cb(null, amolImagesDir);
     } else if (file.fieldname === 'communityImage') {
       cb(null, communityImagesDir);
+    } else if (file.fieldname === 'masjidImage') {
+      cb(null, masjidImagesDir);
+    } else if (file.fieldname === 'masjidCover') {
+      cb(null, masjidCoversDir);
     } else if (file.fieldname === 'video') {
       cb(null, ywtlVideosDir);
     } else {
@@ -64,6 +78,10 @@ const storage = multer.diskStorage({
       filename = `amol_${timestamp}${extension}`;
     } else if (file.fieldname === 'communityImage') {
       filename = `post_${userId}_${timestamp}${extension}`;
+    } else if (file.fieldname === 'masjidImage') {
+      filename = `masjid_${userId}_${timestamp}${extension}`;
+    } else if (file.fieldname === 'masjidCover') {
+      filename = `cover_${userId}_${timestamp}${extension}`;
     } else if (file.fieldname === 'video') {
       filename = `ywtl_${userId}_${timestamp}${extension}`;
     } else {
@@ -115,6 +133,12 @@ const uploadAmolImage = upload.single('image');
 
 // Middleware for community post image upload
 const uploadCommunityImage = upload.single('communityImage');
+
+// Middleware for masjid image upload
+const uploadMasjidImage = upload.single('masjidImage');
+
+// Middleware for masjid cover upload
+const uploadMasjidCover = upload.single('masjidCover');
 
 const uploadAyahAudio = multer({
   storage: multer.diskStorage({
@@ -253,6 +277,8 @@ module.exports = {
   uploadProfilePicture,
   uploadAmolImage,
   uploadCommunityImage,
+  uploadMasjidImage,
+  uploadMasjidCover,
   uploadAyahAudio,
   uploadYwtlVideo,
   uploadSingle,
