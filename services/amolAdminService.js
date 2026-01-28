@@ -1,4 +1,5 @@
 const amolService = require('./amolService');
+const quranImportService = require('./quranImportService');
 const { ApiError, ErrorCodes } = require('../utils/apiError');
 const { getPrismaClient } = require('../config/database');
 
@@ -34,8 +35,8 @@ class AmolAdminService {
   setAyahMetadata(surahNumber, ayahNumber, data) { return amolService.setAyahMetadata(surahNumber, ayahNumber, data); }
 
   // import surah from edition
-  importSurahFromEdition(editionId, number, totalPoints = null, hadith = null) { return amolService.importSurahFromEdition(editionId, number, totalPoints, hadith); }
-  importJuzFromEdition(editionId, number) { return amolService.importJuzFromEdition(editionId, number); }
+  importSurahFromEdition(editionId, number, totalPoints = null, hadith = null) { return quranImportService.importSurahFromEdition(editionId, number, totalPoints, hadith); }
+  importJuzFromEdition(editionId, number) { return quranImportService.importJuzFromEdition(editionId, number); }
 
   listEditionLanguages() { return amolService.listEditionLanguages(); }
   listEditionsByLanguage(language) { return amolService.listEditionsByLanguage(language); }

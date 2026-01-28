@@ -3465,5 +3465,23 @@ class AmolService {
       throw new ApiError(500, 'Failed to get user points', ErrorCodes.DATABASE_ERROR);
     }
   }
+
+  /**
+   * Import Surah from Edition
+   * @deprecated Moved to QuranImportService
+   */
+  async importSurahFromEdition(editionId, number, totalPoints = null, hadith = null) {
+    const quranImportService = require('./quranImportService');
+    return quranImportService.importSurahFromEdition(editionId, number, totalPoints, hadith);
+  }
+
+  /**
+   * Import Juz from Edition
+   * @deprecated Moved to QuranImportService
+   */
+  async importJuzFromEdition(editionId, number) {
+    const quranImportService = require('./quranImportService');
+    return quranImportService.importJuzFromEdition(editionId, number);
+  }
 }
 module.exports = new AmolService();
