@@ -116,4 +116,63 @@ router.get('/posts/:postId',
   asyncHandler(masjidController.getPost)
 );
 
+// ===================
+// INTERACTION ROUTES
+// ===================
+
+/**
+ * @route   POST /api/v1/masjids/posts/:postId/comments
+ * @desc    Add a comment to a post
+ * @access  Private
+ */
+router.post('/posts/:postId/comments',
+    authenticateToken,
+    requireVerification,
+    asyncHandler(masjidController.addComment)
+);
+
+/**
+ * @route   GET /api/v1/masjids/posts/:postId/comments
+ * @desc    Get comments for a post
+ * @access  Private
+ */
+router.get('/posts/:postId/comments',
+    authenticateToken,
+    asyncHandler(masjidController.getComments)
+);
+
+/**
+ * @route   POST /api/v1/masjids/posts/:postId/like
+ * @desc    Toggle like on a post
+ * @access  Private
+ */
+router.post('/posts/:postId/like',
+    authenticateToken,
+    asyncHandler(masjidController.toggleLike)
+);
+
+// ===================
+// EVENT & CAMPAIGN ROUTES
+// ===================
+
+/**
+ * @route   POST /api/v1/masjids/events/:eventId/rsvp
+ * @desc    RSVP to an event
+ * @access  Private
+ */
+router.post('/events/:eventId/rsvp',
+    authenticateToken,
+    asyncHandler(masjidController.rsvpEvent)
+);
+
+/**
+ * @route   POST /api/v1/masjids/campaigns/:campaignId/donate
+ * @desc    Donate to a campaign
+ * @access  Private
+ */
+router.post('/campaigns/:campaignId/donate',
+    authenticateToken,
+    asyncHandler(masjidController.donateToCampaign)
+);
+
 module.exports = router;

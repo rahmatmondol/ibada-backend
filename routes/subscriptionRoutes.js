@@ -95,6 +95,46 @@ router.get('/admin/list',
 );
 
 /**
+ * @route   POST /api/v1/subscriptions/admin/plans
+ * @desc    Create a new plan (admin only)
+ * @access  Private (Admin only)
+ */
+router.post('/admin/plans',
+  authenticateToken,
+  asyncHandler(subscriptionController.createPlan)
+);
+
+/**
+ * @route   PUT /api/v1/subscriptions/admin/plans/:planId
+ * @desc    Update a plan (admin only)
+ * @access  Private (Admin only)
+ */
+router.put('/admin/plans/:planId',
+  authenticateToken,
+  asyncHandler(subscriptionController.updatePlan)
+);
+
+/**
+ * @route   DELETE /api/v1/subscriptions/admin/plans/:planId
+ * @desc    Delete/Deactivate a plan (admin only)
+ * @access  Private (Admin only)
+ */
+router.delete('/admin/plans/:planId',
+  authenticateToken,
+  asyncHandler(subscriptionController.deletePlan)
+);
+
+/**
+ * @route   GET /api/v1/subscriptions/admin/transactions
+ * @desc    Get all transactions (admin only)
+ * @access  Private (Admin only)
+ */
+router.get('/admin/transactions',
+  authenticateToken,
+  asyncHandler(subscriptionController.getAllTransactions)
+);
+
+/**
  * @route   GET /api/v1/subscriptions/history
  * @desc    Get subscription history
  * @access  Private

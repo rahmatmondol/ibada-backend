@@ -237,6 +237,126 @@ class MasjidController {
           next(error);
       }
   }
+
+  /**
+   * RSVP to an Event
+   */
+  async rsvpEvent(req, res, next) {
+      try {
+          const { eventId } = req.params;
+          const { status } = req.body; // 'GOING', 'MAYBE', 'NOT_GOING'
+          const userId = req.user.id;
+
+          if (!['GOING', 'MAYBE', 'NOT_GOING'].includes(status)) {
+              throw new ApiError(400, 'Invalid status');
+          }
+
+          const attendee = await masjidService.rsvpEvent(userId, eventId, status);
+
+          res.json({
+              success: true,
+              message: 'RSVP updated successfully',
+              data: attendee
+          });
+      } catch (error) {
+          next(error);
+      }
+  }
+
+  /**
+   * Donate to a Campaign
+   */
+  async donateToCampaign(req, res, next) {
+      try {
+          const { campaignId } = req.params;
+          const { amount, currency, transactionId } = req.body;
+          const userId = req.user.id;
+
+          if (!amount || amount <= 0) {
+              throw new ApiError(400, 'Invalid donation amount');
+          }
+
+          const donation = await masjidService.donateToCampaign(userId, campaignId, {
+              amount,
+              currency,
+              transactionId
+          });
+
+          res.status(201).json({
+              success: true,
+              message: 'Donation recorded successfully',
+              data: donation
+          });
+      } catch (error) {
+          next(error);
+      }
+  }
+
+  /**
+   * Add a Comment
+   */
+  async addComment(req, res, next) {
+      try {
+          const { postId } = req.params;
+          const { content } = req.body;
+          const userId = req.user.id;
+
+          if (!content) {
+              throw new ApiError(400, 'Comment content is required');
+          }
+
+          const comment = await masjidService.addComment(userId, postId, content);
+
+          res.status(201).json({
+              success: true,
+              message: 'Comment added successfully',
+              data: comment
+          });
+      } catch (error) {
+          next(error);
+      }
+  }
+
+  /**
+   * Get Comments
+   */
+  async getComments(req, res, next) {
+      try {
+          const { postId } = req.params;
+          const { page = 1, limit = 20 } = req.query;
+
+          const result = await masjidService.getComments(postId, {
+              page: parseInt(page),
+              limit: parseInt(limit)
+          });
+
+          res.json({
+              success: true,
+              data: result
+          });
+      } catch (error) {
+          next(error);
+      }
+  }
+
+  /**
+   * Toggle Like
+   */
+  async toggleLike(req, res, next) {
+      try {
+          const { postId } = req.params;
+          const userId = req.user.id;
+
+          const result = await masjidService.toggleLike(userId, postId);
+
+          res.json({
+              success: true,
+              data: result
+          });
+      } catch (error) {
+          next(error);
+      }
+  }
 }
 
 module.exports = new MasjidController();

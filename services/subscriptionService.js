@@ -14,7 +14,7 @@ class SubscriptionService {
   async initializeDefaultPlans() {
     try {
       const existingPlans = await prisma.subscriptionPlan.count();
-      
+
       if (existingPlans === 0) {
         const defaultPlans = [
           {
@@ -142,7 +142,7 @@ class SubscriptionService {
         const freePlan = await prisma.subscriptionPlan.findUnique({
           where: { planId: 'free' }
         });
-        
+
         return {
           planId: 'free',
           status: 'active',
@@ -334,6 +334,151 @@ class SubscriptionService {
   }
 
   /**
+   * Create a new subscription plan (Admin)
+   */
+  async createPlan(data) {
+    try {
+      // Check if planId already exists
+      const existingPlan = await prisma.subscriptionPlan.findUnique({
+        where: { planId: data.planId }
+      });
+
+      if (existingPlan) {
+        throw new ApiError(400, 'Plan ID already exists');
+      }
+
+      const plan = await prisma.subscriptionPlan.create({
+        data: {
+          planId: data.planId,
+          name: data.name,
+          description: data.description,
+          price: data.price,
+          period: data.period,
+          features: typeof data.features === 'string' ? data.features : JSON.stringify(data.features || []),
+          isActive: data.isActive !== undefined ? data.isActive : true
+        }
+      });
+
+      return plan;
+    } catch (error) {
+      if (error instanceof ApiError) throw error;
+      console.error('[SUBSCRIPTION] Error creating plan:', error);
+      throw new ApiError(500, 'Failed to create plan');
+    }
+  }
+
+  /**
+   * Update a subscription plan (Admin)
+   */
+  async updatePlan(planId, data) {
+    try {
+      const plan = await prisma.subscriptionPlan.findUnique({
+        where: { planId }
+      });
+
+      if (!plan) {
+        throw new ApiError(404, 'Plan not found');
+      }
+
+      const updateData = { ...data };
+      if (updateData.features && typeof updateData.features !== 'string') {
+        updateData.features = JSON.stringify(updateData.features);
+      }
+
+      const updatedPlan = await prisma.subscriptionPlan.update({
+        where: { planId },
+        data: updateData
+      });
+
+      return updatedPlan;
+    } catch (error) {
+      if (error instanceof ApiError) throw error;
+      console.error('[SUBSCRIPTION] Error updating plan:', error);
+      throw new ApiError(500, 'Failed to update plan');
+    }
+  }
+
+  /**
+   * Delete a subscription plan (Admin)
+   */
+  async deletePlan(planId) {
+    try {
+      const plan = await prisma.subscriptionPlan.findUnique({
+        where: { planId }
+      });
+
+      if (!plan) {
+        throw new ApiError(404, 'Plan not found');
+      }
+
+      // Instead of deleting, we usually soft delete or check for existing subscriptions
+      const hasSubscriptions = await prisma.userSubscription.findFirst({
+        where: { planId }
+      });
+
+      if (hasSubscriptions) {
+        // Soft delete if used
+        return await prisma.subscriptionPlan.update({
+          where: { planId },
+          data: { isActive: false }
+        });
+      } else {
+        // Hard delete if never used
+        return await prisma.subscriptionPlan.delete({
+          where: { planId }
+        });
+      }
+    } catch (error) {
+      if (error instanceof ApiError) throw error;
+      console.error('[SUBSCRIPTION] Error deleting plan:', error);
+      throw new ApiError(500, 'Failed to delete plan');
+    }
+  }
+
+  /**
+   * Get all transactions (Admin)
+   */
+  async getAllTransactions({ page = 1, limit = 20, status }) {
+    try {
+      const skip = (page - 1) * limit;
+      const where = status ? { status } : {};
+
+      const [transactions, total] = await Promise.all([
+        prisma.paymentTransaction.findMany({
+          where,
+          skip,
+          take: limit,
+          orderBy: { createdAt: 'desc' },
+          include: {
+            user: {
+              select: {
+                id: true,
+                email: true,
+                firstName: true,
+                lastName: true
+              }
+            }
+          }
+        }),
+        prisma.paymentTransaction.count({ where })
+      ]);
+
+      return {
+        transactions,
+        pagination: {
+          page,
+          limit,
+          total,
+          pages: Math.ceil(total / limit)
+        }
+      };
+    } catch (error) {
+      console.error('[SUBSCRIPTION] Error getting transactions:', error);
+      throw new ApiError(500, 'Failed to retrieve transactions');
+    }
+  }
+
+  /**
    * Get subscription history
    */
   async getSubscriptionHistory(userId, options = {}) {
@@ -516,7 +661,7 @@ class SubscriptionService {
     try {
       // In real implementation, verify Stripe signature
       // const event = stripe.webhooks.constructEvent(payload, signature, process.env.STRIPE_WEBHOOK_SECRET);
-      
+
       // Handle different event types
       // switch (event.type) {
       //   case 'payment_intent.succeeded':

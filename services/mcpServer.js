@@ -1,13 +1,18 @@
 const { McpServer } = require("@modelcontextprotocol/sdk/server/mcp.js");
 const { StdioServerTransport } = require("@modelcontextprotocol/sdk/server/stdio.js");
 const { z } = require("zod");
-require("dotenv").config(); // Load environment variables
+const path = require("path");
+require("dotenv").config({ path: path.join(__dirname, "../.env") });
+
+// Debugging note: Zod version check
+console.error("Zod version check:", require("zod/package.json").version);
+
 const amolAdminService = require("./amolAdminService");
 
 // Initialize MCP Server
 const server = new McpServer({
   name: "ibadah-amol-admin",
-  version: "1.0.0",
+  version: "1.0.1",
 });
 
 /**
@@ -17,15 +22,14 @@ const server = new McpServer({
 // Get Amols
 server.tool(
   "getAmols",
-  "Retrieve a list of Amols with optional filtering and pagination",
-  {
-    page: z.number().optional().describe("Page number (default 1)"),
-    limit: z.number().optional().describe("Items per page (default 20)"),
-    category: z.string().optional().describe("Filter by category ID"),
-    type: z.string().optional().describe("Filter by Amol type"),
-    search: z.string().optional().describe("Search term for title/description"),
-    status: z.string().optional().describe("Filter by status"),
-  },
+  z.object({
+    page: z.number().optional(),
+    limit: z.number().optional(),
+    category: z.string().optional(),
+    type: z.string().optional(),
+    search: z.string().optional(),
+    status: z.string().optional(),
+  }),
   async ({ page, limit, category, type, search, status }) => {
     try {
       const result = await amolAdminService.getAmols({
@@ -35,7 +39,7 @@ server.tool(
         type,
         search,
         status,
-        userId: "system-admin", // MCP acts as super admin
+        userId: "system-admin",
       });
       return {
         content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
@@ -43,7 +47,7 @@ server.tool(
     } catch (error) {
       return {
         isError: true,
-        content: [{ type: "text", text: `Error: ${error.message}` }],
+        content: [{ type: "text", text: `Error: ${error.message}\nStack: ${error.stack}\nDetails: ${JSON.stringify(error)}` }],
       };
     }
   }
@@ -52,10 +56,9 @@ server.tool(
 // Get Single Amol
 server.tool(
   "getAmol",
-  "Get details of a specific Amol by ID",
-  {
-    id: z.string().describe("The ID of the Amol"),
-  },
+  z.object({
+    id: z.string(),
+  }),
   async ({ id }) => {
     try {
       const result = await amolAdminService.getAmolById(id, "system-admin");
@@ -74,17 +77,16 @@ server.tool(
 // Create Amol
 server.tool(
   "createAmol",
-  "Create a new Amol",
-  {
-    title: z.string().describe("Title of the Amol"),
-    description: z.string().optional().describe("Description of the Amol"),
-    amolType: z.string().optional().default("one_time").describe("Type of Amol"),
-    targetCount: z.number().optional().describe("Target count"),
-    rewardPoints: z.number().optional().describe("Reward points"),
-    isActive: z.boolean().optional().describe("Is active"),
-    canGroup: z.boolean().optional().describe("Can group"),
-    categoryId: z.string().optional().describe("Category ID"),
-  },
+  z.object({
+    title: z.string(),
+    description: z.string().optional(),
+    amolType: z.string().optional(),
+    targetCount: z.number().optional(),
+    rewardPoints: z.number().optional(),
+    isActive: z.boolean().optional(),
+    canGroup: z.boolean().optional(),
+    categoryId: z.string().optional(),
+  }),
   async (args) => {
     try {
       const result = await amolAdminService.createAmol({
@@ -106,15 +108,14 @@ server.tool(
 // Update Amol
 server.tool(
   "updateAmol",
-  "Update an existing Amol",
-  {
-    id: z.string().describe("The ID of the Amol to update"),
+  z.object({
+    id: z.string(),
     title: z.string().optional(),
     description: z.string().optional(),
     targetCount: z.number().optional(),
     rewardPoints: z.number().optional(),
     isActive: z.boolean().optional(),
-  },
+  }),
   async ({ id, ...updateData }) => {
     try {
       const result = await amolAdminService.updateAmol(id, updateData);
@@ -133,10 +134,9 @@ server.tool(
 // Delete Amol
 server.tool(
   "deleteAmol",
-  "Delete an Amol",
-  {
-    id: z.string().describe("The ID of the Amol to delete"),
-  },
+  z.object({
+    id: z.string(),
+  }),
   async ({ id }) => {
     try {
       await amolAdminService.deleteAmol(id);
@@ -159,10 +159,9 @@ server.tool(
 // Get Categories
 server.tool(
   "getAmolCategories",
-  "Get all Amol categories",
-  {
-    includeChildren: z.boolean().optional().describe("Include subcategories"),
-  },
+  z.object({
+    includeChildren: z.boolean().optional(),
+  }),
   async ({ includeChildren }) => {
     try {
       const result = await amolAdminService.getCategories({
@@ -184,11 +183,10 @@ server.tool(
 // Create Category
 server.tool(
   "createAmolCategory",
-  "Create a new Amol category",
-  {
-    name: z.string().describe("Name of the category"),
-    description: z.string().optional().describe("Description"),
-  },
+  z.object({
+    name: z.string(),
+    description: z.string().optional(),
+  }),
   async (args) => {
     try {
       const result = await amolAdminService.createCategory(args);
@@ -211,8 +209,7 @@ server.tool(
 // Get Juzs
 server.tool(
   "getJuzs",
-  "Get all Juzs",
-  {},
+  z.object({}),
   async () => {
     try {
       const result = await amolAdminService.getJuzs();
@@ -231,8 +228,7 @@ server.tool(
 // Get Surahs
 server.tool(
   "getSurahs",
-  "Get all Surahs",
-  {},
+  z.object({}),
   async () => {
     try {
       const result = await amolAdminService.getSurahs();
@@ -251,10 +247,9 @@ server.tool(
 // Get Ayahs by Surah
 server.tool(
   "getAyahsBySurah",
-  "Get Ayahs for a specific Surah",
-  {
-    surahNumber: z.number().describe("The number of the Surah"),
-  },
+  z.object({
+    surahNumber: z.number(),
+  }),
   async ({ surahNumber }) => {
     try {
       const result = await amolAdminService.getAyah(surahNumber);
@@ -273,11 +268,10 @@ server.tool(
 // Set Surah Metadata
 server.tool(
   "setSurahMetadata",
-  "Update metadata for a Surah",
-  {
-    number: z.number().describe("Surah number"),
-    metadata: z.record(z.any()).describe("Metadata object"),
-  },
+  z.object({
+    number: z.number(),
+    metadata: z.record(z.any()),
+  }),
   async ({ number, metadata }) => {
     try {
       const result = await amolAdminService.setSurahMetadata(number, metadata);
@@ -296,13 +290,12 @@ server.tool(
 // Import Surah from Edition
 server.tool(
   "importSurahFromEdition",
-  "Import a Surah from a specific edition",
-  {
-    editionId: z.string().describe("Edition ID"),
-    number: z.number().describe("Surah number"),
+  z.object({
+    editionId: z.string(),
+    number: z.number(),
     totalPoints: z.number().optional(),
     hadith: z.string().optional(),
-  },
+  }),
   async ({ editionId, number, totalPoints, hadith }) => {
     try {
       const result = await amolAdminService.importSurahFromEdition(

@@ -12,7 +12,7 @@ class AmolService {
   /**
    * Get all Amols with pagination and filtering
    */
-  async getAmols({ page, limit, category, type, search, status, userId }) {
+  async getAmols({ page = 1, limit = 100, category, type, search, status, userId }) {
     try {
       const where = {};
 
@@ -87,7 +87,8 @@ class AmolService {
         }
       };
     } catch (error) {
-      throw new ApiError(500, 'Failed to fetch Amols', ErrorCodes.DATABASE_ERROR);
+      console.error("Get Amols Error:", error);
+      throw new ApiError(500, `Failed to fetch Amols: ${error.message}`, ErrorCodes.DATABASE_ERROR);
     }
   }
 

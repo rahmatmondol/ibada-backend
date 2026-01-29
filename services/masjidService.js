@@ -282,6 +282,128 @@ class MasjidService {
           }
       });
   }
+
+  /**
+   * RSVP to an Event
+   */
+  async rsvpEvent(userId, eventId, status) {
+      // status: 'GOING', 'MAYBE', 'NOT_GOING'
+      return prisma.eventAttendee.upsert({
+          where: {
+              eventId_userId: {
+                  eventId,
+                  userId
+              }
+          },
+          update: { status },
+          create: {
+              eventId,
+              userId,
+              status
+          }
+      });
+  }
+
+  /**
+   * Create a Donation
+   */
+  async donateToCampaign(userId, campaignId, { amount, currency = 'USD', transactionId, status = 'COMPLETED' }) {
+      const donation = await prisma.campaignDonation.create({
+          data: {
+              campaignId,
+              userId, // Can be null for anonymous, but we usually pass it if logged in
+              amount,
+              currency,
+              transactionId,
+              status
+          }
+      });
+
+      // Update campaign current amount
+      if (status === 'COMPLETED') {
+          await prisma.masjidCampaign.update({
+              where: { id: campaignId },
+              data: {
+                  currentAmount: { increment: amount }
+              }
+          });
+      }
+
+      return donation;
+  }
+
+  /**
+   * Add a Comment
+   */
+  async addComment(userId, postId, content) {
+      return prisma.postComment.create({
+          data: {
+              userId,
+              postId,
+              content
+          },
+          include: {
+              user: {
+                  select: { id: true, firstName: true, lastName: true, profilePicture: true }
+              }
+          }
+      });
+  }
+
+  /**
+   * Get Comments for a Post
+   */
+  async getComments(postId, { page = 1, limit = 20 }) {
+      const [comments, total] = await Promise.all([
+          prisma.postComment.findMany({
+              where: { postId },
+              include: {
+                  user: {
+                      select: { id: true, firstName: true, lastName: true, profilePicture: true }
+                  },
+                  _count: { select: { likes: true } }
+              },
+              orderBy: { createdAt: 'desc' },
+              skip: (page - 1) * limit,
+              take: limit
+          }),
+          prisma.postComment.count({ where: { postId } })
+      ]);
+
+      return {
+          comments,
+          pagination: { page, limit, total, pages: Math.ceil(total / limit) }
+      };
+  }
+
+  /**
+   * Toggle Like on a Post
+   */
+  async toggleLike(userId, postId) {
+      const existingLike = await prisma.postLike.findUnique({
+          where: {
+              postId_userId: {
+                  postId,
+                  userId
+              }
+          }
+      });
+
+      if (existingLike) {
+          await prisma.postLike.delete({
+              where: { id: existingLike.id }
+          });
+          return { isLiked: false };
+      } else {
+          await prisma.postLike.create({
+              data: {
+                  postId,
+                  userId
+              }
+          });
+          return { isLiked: true };
+      }
+  }
 }
 
 module.exports = new MasjidService();

@@ -114,6 +114,76 @@ class SubscriptionController {
   }
 
   /**
+   * Create a new subscription plan (Admin)
+   */
+  async createPlan(req, res, next) {
+    try {
+      const plan = await subscriptionService.createPlan(req.body);
+      res.status(201).json({
+        success: true,
+        message: 'Plan created successfully',
+        data: plan
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * Update a subscription plan (Admin)
+   */
+  async updatePlan(req, res, next) {
+    try {
+      const { planId } = req.params;
+      const plan = await subscriptionService.updatePlan(planId, req.body);
+      res.json({
+        success: true,
+        message: 'Plan updated successfully',
+        data: plan
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * Delete a subscription plan (Admin)
+   */
+  async deletePlan(req, res, next) {
+    try {
+      const { planId } = req.params;
+      await subscriptionService.deletePlan(planId);
+      res.json({
+        success: true,
+        message: 'Plan deleted or deactivated successfully'
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * Get all transactions (Admin)
+   */
+  async getAllTransactions(req, res, next) {
+    try {
+      const { page, limit, status } = req.query;
+      const result = await subscriptionService.getAllTransactions({
+        page: parseInt(page) || 1,
+        limit: parseInt(limit) || 20,
+        status
+      });
+      res.json({
+        success: true,
+        message: 'Transactions retrieved successfully',
+        data: result
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
    * Get subscription history
    */
   async getSubscriptionHistory(req, res, next) {
