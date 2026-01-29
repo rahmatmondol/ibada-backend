@@ -229,11 +229,18 @@ const cleanupOldProfilePicture = async (userId, newFilename) => {
 
 // Generate image URL helper
 const generateImageUrl = (filename, type) => {
+  if (!filename) return null;
+  if (filename.startsWith('http://') || filename.startsWith('https://')) {
+    return filename;
+  }
+
   const baseUrl = process.env.HOST_URL || 'http://localhost:3000';
   // Handle different types or default
   if (type === 'profile') return `${baseUrl}/uploads/profile-images/${filename}`;
   if (type === 'amol') return `${baseUrl}/uploads/amol-images/${filename}`;
   if (type === 'community-images') return `${baseUrl}/uploads/community-images/${filename}`;
+  if (type === 'masjid-images') return `${baseUrl}/uploads/masjid-images/${filename}`;
+  if (type === 'masjid-covers') return `${baseUrl}/uploads/masjid-covers/${filename}`;
   
   // Default fallback if type isn't standard
   return `${baseUrl}/uploads/${filename}`;

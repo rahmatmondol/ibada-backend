@@ -609,7 +609,15 @@ class AmolService {
   async createAmol(amolData) {
     try {
       const { dhikrs, dhikr, duas, ...data } = amolData; // Extract dhikrs (array) or dhikr (obj) or duas (array)
-
+      
+      let duasData = [];
+      if (duas) {
+          try {
+              duasData = typeof duas === 'string' ? JSON.parse(duas) : duas;
+          } catch (e) {
+              console.warn("Failed to parse duas in createAmol, ignoring:", e.message);
+          }
+      }
       // Determine Dhikr creation data
       let dhikrCreateInput = null;
 
@@ -642,8 +650,8 @@ class AmolService {
       // Determine Duas creation data
       let duaCreateInput = [];
       if (data.amolType === 'dua' || data.amolType === 'duas') {
-          if (duas && Array.isArray(duas)) {
-              duaCreateInput = duas.map((d, index) => ({
+          if (duasData && Array.isArray(duasData)) {
+              duaCreateInput = duasData.map((d, index) => ({
                   orderIndex: d.orderIndex || index,
                   label: d.label,
                   text: d.text,
@@ -685,9 +693,10 @@ class AmolService {
 
       return {
         ...amol,
-        imageUrl: amol.imageUrl ? generateImageUrl(amol.imageUrl) : null
+        imageUrl: amol.imageUrl ? generateImageUrl(amol.imageUrl, 'amol') : null
       };
     } catch (error) {
+      console.error("Create Amol Error:", error);
       if (error.code === 'P2003') { // Foreign key constraint failed
          throw new ApiError(400, 'Invalid categoryId or subCategoryId provided', ErrorCodes.VALIDATION_ERROR);
       }
@@ -700,7 +709,7 @@ class AmolService {
    */
   async updateAmol(amolId, updateData) {
     try {
-      const { categoryId, type, difficulty, dhikrs, dhikr, ...data } = updateData;
+      const { categoryId, type, difficulty, dhikrs, dhikr, duas, ...data } = updateData;
 
       // Parse integer fields
       if (data.rewardPoints) data.rewardPoints = parseInt(data.rewardPoints);
@@ -746,6 +755,35 @@ class AmolService {
         });
       }
 
+      // Handle Duas Update
+      let duasUpdateOps = undefined;
+      // Check if duas is provided (even if empty array, it means clear)
+      // If undefined, we assume no update intended
+      if (duas !== undefined) {
+          let duasData = [];
+          try {
+              duasData = typeof duas === 'string' ? JSON.parse(duas) : duas;
+          } catch (e) {
+              console.warn("Failed to parse duas in updateAmol, ignoring:", e.message);
+          }
+          
+          if (Array.isArray(duasData)) {
+              duasUpdateOps = {
+                  deleteMany: {}, // Delete all existing duas for this amol
+                  create: duasData.map((d, index) => ({
+                      orderIndex: d.orderIndex || index,
+                      label: d.label,
+                      text: d.text,
+                      translation: d.translation,
+                      reference: d.reference,
+                      quranAyahId: d.quranAyahId,
+                      surahNumber: d.surahNumber,
+                      ayahNumber: d.ayahNumber
+                  }))
+              };
+          }
+      }
+
       // If user explicitly provides canGroup in update, it will be in 'data'.
       // If not provided, we might want to default it based on type?
       // For now, just let it be passed through via `...data` in `updatePayload`.
@@ -762,7 +800,8 @@ class AmolService {
           subCategory: {
             connect: { id: data.subCategoryId }
           }
-        })
+        }),
+        ...(duasUpdateOps && { duas: duasUpdateOps })
       };
       
       // Remove subCategoryId from top level of updatePayload if it exists there
@@ -782,13 +821,16 @@ class AmolService {
               description: true
             }
           },
-          dhikr: true
+          dhikr: true,
+          duas: {
+              orderBy: { orderIndex: 'asc' }
+          }
         }
       });
 
       return {
         ...amol,
-        imageUrl: amol.imageUrl ? generateImageUrl(amol.imageUrl) : null
+        imageUrl: amol.imageUrl ? generateImageUrl(amol.imageUrl, 'amol') : null
       };
     } catch (error) {
       if (error instanceof ApiError) throw error;
@@ -1706,7 +1748,7 @@ class AmolService {
         quranProgress,
         amol: {
           ...userAmol.amol,
-          imageUrl: userAmol.amol.imageUrl ? generateImageUrl(userAmol.amol.imageUrl) : null
+          imageUrl: userAmol.amol.imageUrl ? generateImageUrl(userAmol.amol.imageUrl, 'amol') : null
         }
       };
     } catch (error) {
