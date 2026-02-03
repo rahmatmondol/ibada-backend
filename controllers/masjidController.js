@@ -229,9 +229,17 @@ class MasjidController {
           const userId = req.user.id;
           const memberships = await masjidService.getUserMasjids(userId);
           
+          // Map memberships to return cleaner masjid objects
+          const masjids = memberships.map(m => ({
+              ...m.masjid,
+              membershipRole: m.role,
+              membershipStatus: m.status,
+              joinedAt: m.joinedAt
+          }));
+
           res.json({
               success: true,
-              data: memberships
+              data: masjids
           });
       } catch (error) {
           next(error);
