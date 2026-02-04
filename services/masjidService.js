@@ -14,27 +14,61 @@ class MasjidService {
   async getPosts({ page, limit, type, filterUserId, currentUserId, masjidId }) {
     try {
       const where = {
-        masjidId: masjidId, // Filter by specific masjid
-        status: 'PUBLISHED', // Only show published posts
-        isPublic: true // Default to public, can be overridden by logic below if needed
+        status: 'PUBLISHED'
       };
-      
-      // If user is a member/admin, they might see more? For now keep it simple.
-      // If no masjidId provided, maybe return user's feed from all joined masjids? 
-      // For MVP of "Replace Community", let's assume we are fetching for a specific masjid or "all" if not specified (global feed style).
-      
-      if (!masjidId) {
-          // If no masjid specified, maybe return posts from masjids the user has joined?
-          // Or just return all public posts for now.
-          delete where.masjidId;
-      }
 
+      // Filter by Post Type
       if (type) {
         where.postType = type;
       }
       
+      // Filter by Specific User
       if (filterUserId) {
         where.userId = filterUserId;
+      }
+
+      // Handle Masjid Context & Visibility
+      if (masjidId) {
+        where.masjidId = masjidId;
+
+        // Check membership to determine visibility
+        let isMember = false;
+        if (currentUserId) {
+          const membership = await prisma.masjidMember.findUnique({
+            where: { masjidId_userId: { masjidId, userId: currentUserId } }
+          });
+          if (membership) isMember = true;
+        }
+
+        // If not a member, restrict to public posts only
+        if (!isMember) {
+          where.isPublic = true;
+        }
+      } else {
+        // Global Feed / Discovery Mode
+        if (currentUserId) {
+          // If user is logged in, show:
+          // 1. Posts from masjids they have joined (Public & Private)
+          // 2. Public posts from other masjids (Discovery)
+          
+          const myMemberships = await prisma.masjidMember.findMany({
+            where: { userId: currentUserId },
+            select: { masjidId: true }
+          });
+          const myMasjidIds = myMemberships.map(m => m.masjidId);
+
+          if (myMasjidIds.length > 0) {
+            where.OR = [
+              { isPublic: true },
+              { masjidId: { in: myMasjidIds } }
+            ];
+          } else {
+            where.isPublic = true;
+          }
+        } else {
+          // Guest: Public posts only
+          where.isPublic = true;
+        }
       }
       
       const [posts, totalCount] = await Promise.all([
@@ -117,10 +151,29 @@ class MasjidService {
         const masjid = await prisma.masjid.findUnique({ where: { id: masjidId } });
         if (!masjid) throw new ApiError(404, 'Masjid not found');
       } else {
-         // Fallback or Error? 
-         // For now, if no masjidId, we might assign to a default or throw error.
-         // Let's assume masjidId is required for a "Masjid Post".
          throw new ApiError(400, 'Masjid ID is required');
+      }
+
+      // Check User Role
+      const membership = await prisma.masjidMember.findUnique({
+          where: { masjidId_userId: { masjidId, userId } }
+      });
+
+      if (!membership) {
+          throw new ApiError(403, 'You are not a member of this masjid');
+      }
+
+      const role = membership.role; // MEMBER, ADMIN, MODERATOR
+
+      // Permission Checks
+      if (postType === 'EVENT' && role === 'MEMBER') {
+          throw new ApiError(403, 'Members cannot create events');
+      }
+
+      // Determine Status
+      let status = 'PUBLISHED';
+      if (role === 'MEMBER') {
+          status = 'PENDING';
       }
 
       // Prepare nested writes for Event or Campaign
@@ -165,6 +218,7 @@ class MasjidService {
           mediaUrls: mediaUrls ? JSON.stringify(mediaUrls) : null,
           tags: tags ? JSON.stringify(tags) : null,
           isPublic: isPublic !== undefined ? isPublic : true,
+          status,
           event: eventCreate,
           campaign: campaignCreate
         },
@@ -236,11 +290,345 @@ class MasjidService {
   }
 
   /**
+   * Get Pending Posts (Admin/Moderator only)
+   */
+  async getPendingPosts(masjidId, currentUserId) {
+      // Check permission
+      const membership = await prisma.masjidMember.findUnique({
+          where: { masjidId_userId: { masjidId, userId: currentUserId } }
+      });
+
+      if (!membership || !['ADMIN', 'MODERATOR'].includes(membership.role)) {
+          throw new ApiError(403, 'Unauthorized. Only Admins and Moderators can view pending posts.');
+      }
+
+      const posts = await prisma.masjidPost.findMany({
+          where: {
+              masjidId,
+              status: 'PENDING'
+          },
+          include: {
+              user: {
+                  select: {
+                      id: true,
+                      firstName: true,
+                      lastName: true,
+                      profilePicture: true
+                  }
+              },
+              event: true,
+              campaign: true
+          },
+          orderBy: {
+              createdAt: 'desc'
+          }
+      });
+
+      return posts.map(post => ({
+          ...post,
+          mediaUrls: post.mediaUrls ? JSON.parse(post.mediaUrls) : null,
+          tags: post.tags ? JSON.parse(post.tags) : null
+      }));
+  }
+
+  /**
+   * Approve or Reject Post
+   */
+  async approvePost(postId, currentUserId, status) {
+      if (!['PUBLISHED', 'ARCHIVED'].includes(status)) {
+           throw new ApiError(400, 'Invalid status. Use PUBLISHED to approve or ARCHIVED to reject/hide.');
+      }
+
+      const post = await prisma.masjidPost.findUnique({
+          where: { id: postId }
+      });
+
+      if (!post) {
+          throw new ApiError(404, 'Post not found');
+      }
+
+      // Check permission
+      const membership = await prisma.masjidMember.findUnique({
+          where: { masjidId_userId: { masjidId: post.masjidId, userId: currentUserId } }
+      });
+
+      if (!membership || !['ADMIN', 'MODERATOR'].includes(membership.role)) {
+          throw new ApiError(403, 'Unauthorized. Only Admins and Moderators can approve posts.');
+      }
+
+      return prisma.masjidPost.update({
+          where: { id: postId },
+          data: { status }
+      });
+  }
+
+  /**
+   * Get masjid by ID
+   */
+  async getMasjidById(masjidId, userId = null) {
+    try {
+      const masjid = await prisma.masjid.findUnique({
+        where: { id: masjidId },
+        include: {
+          _count: {
+            select: {
+              members: true
+            }
+          },
+          members: {
+            include: {
+              user: {
+                select: {
+                  id: true,
+                  firstName: true,
+                  lastName: true,
+                  profilePicture: true
+                }
+              }
+            }
+          }
+        }
+      });
+
+      if (!masjid) {
+        return null;
+      }
+
+      // Check membership if user is logged in
+      const membership = userId ? masjid.members.find(m => m.userId === userId) : null;
+
+      return {
+        ...masjid,
+        membersCount: masjid._count.members,
+        location: masjid.location ? JSON.parse(masjid.location) : null,
+        isMember: !!membership,
+        membershipRole: membership ? membership.role : null,
+        membershipStatus: membership ? membership.status : null,
+        members: masjid.members.map(m => ({
+            ...m,
+            user: m.user
+        })),
+        _count: undefined
+      };
+    } catch (error) {
+      console.error('Get masjid by ID service error:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Search for masjids
+   */
+  async searchMasjids({ page, limit, query, city, country }) {
+    try {
+      const where = {
+        isActive: true
+      };
+
+      if (query) {
+        where.OR = [
+          { name: { contains: query, mode: 'insensitive' } },
+          { description: { contains: query, mode: 'insensitive' } },
+          { city: { contains: query, mode: 'insensitive' } }
+        ];
+      }
+
+      if (city) {
+        where.city = { contains: city, mode: 'insensitive' };
+      }
+
+      if (country) {
+        where.country = { contains: country, mode: 'insensitive' };
+      }
+
+      const [masjids, totalCount] = await Promise.all([
+        prisma.masjid.findMany({
+          where,
+          include: {
+            _count: {
+              select: {
+                members: true
+              }
+            }
+          },
+          orderBy: {
+            createdAt: 'desc'
+          },
+          skip: (page - 1) * limit,
+          take: limit
+        }),
+        prisma.masjid.count({ where })
+      ]);
+
+      const formattedMasjids = masjids.map(masjid => ({
+        ...masjid,
+        membersCount: masjid._count.members,
+        location: masjid.location ? JSON.parse(masjid.location) : null,
+        _count: undefined
+      }));
+
+      return {
+        masjids: formattedMasjids,
+        pagination: {
+          page,
+          limit,
+          totalCount,
+          totalPages: Math.ceil(totalCount / limit)
+        }
+      };
+    } catch (error) {
+      console.error('Search masjids service error:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Get masjids created by a specific user
+   */
+  async getCreatedMasjids({ page, limit, userId }) {
+    try {
+      const where = {
+        members: {
+          some: {
+            userId: userId,
+            role: 'ADMIN' // Assuming creators are admins
+          }
+        },
+        isActive: true
+      };
+
+      const [masjids, totalCount] = await Promise.all([
+        prisma.masjid.findMany({
+          where,
+          include: {
+            _count: {
+              select: {
+                members: true
+              }
+            }
+          },
+          orderBy: {
+            createdAt: 'desc'
+          },
+          skip: (page - 1) * limit,
+          take: limit
+        }),
+        prisma.masjid.count({ where })
+      ]);
+
+      const formattedMasjids = masjids.map(masjid => ({
+        ...masjid,
+        membersCount: masjid._count.members,
+        location: masjid.location ? JSON.parse(masjid.location) : null,
+        _count: undefined
+      }));
+
+      return {
+        masjids: formattedMasjids,
+        pagination: {
+          page,
+          limit,
+          totalCount,
+          totalPages: Math.ceil(totalCount / limit)
+        }
+      };
+    } catch (error) {
+      console.error('Get created masjids service error:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Update a masjid
+   */
+  async updateMasjid(masjidId, userId, updateData) {
+    try {
+      // Check if user is admin of the masjid
+      const membership = await prisma.masjidMember.findUnique({
+        where: {
+          masjidId_userId: {
+            masjidId,
+            userId
+          }
+        }
+      });
+
+      if (!membership || membership.role !== 'ADMIN') {
+        throw new ApiError(403, 'Not authorized to update this masjid', ErrorCodes.FORBIDDEN);
+      }
+
+      // Prepare update data
+      const data = { ...updateData };
+      if (data.location && typeof data.location === 'object') {
+        data.location = JSON.stringify(data.location);
+      }
+
+      const masjid = await prisma.masjid.update({
+        where: { id: masjidId },
+        data
+      });
+
+      return {
+        ...masjid,
+        location: masjid.location ? JSON.parse(masjid.location) : null
+      };
+    } catch (error) {
+      console.error('Update masjid service error:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Delete a masjid (soft delete)
+   */
+  async deleteMasjid(masjidId, userId) {
+    try {
+      // Check if user is admin of the masjid
+      const membership = await prisma.masjidMember.findUnique({
+        where: {
+          masjidId_userId: {
+            masjidId,
+            userId
+          }
+        }
+      });
+
+      if (!membership || membership.role !== 'ADMIN') {
+        throw new ApiError(403, 'Not authorized to delete this masjid', ErrorCodes.FORBIDDEN);
+      }
+
+      // Soft delete by setting isActive to false
+      const masjid = await prisma.masjid.update({
+        where: { id: masjidId },
+        data: { isActive: false }
+      });
+
+      return { success: true, message: 'Masjid deleted successfully' };
+    } catch (error) {
+      console.error('Delete masjid service error:', error);
+      throw error;
+    }
+  }
+
+  /**
    * Create a Masjid
    */
-  async createMasjid(data) {
-      return prisma.masjid.create({
-          data
+  async createMasjid(userId, data) {
+      return prisma.$transaction(async (tx) => {
+          const masjid = await tx.masjid.create({
+              data
+          });
+
+          await tx.masjidMember.create({
+              data: {
+                  userId,
+                  masjidId: masjid.id,
+                  role: 'ADMIN',
+                  status: 'ACTIVE'
+              }
+          });
+
+          return masjid;
       });
   }
 

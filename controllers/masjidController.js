@@ -117,6 +117,46 @@ class MasjidController {
   }
 
   /**
+   * Get Pending Posts
+   */
+  async getPendingPosts(req, res, next) {
+    try {
+      const { masjidId } = req.params;
+      const currentUserId = req.user.id;
+
+      const posts = await masjidService.getPendingPosts(masjidId, currentUserId);
+
+      res.json({
+        success: true,
+        data: posts
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * Approve Post
+   */
+  async approvePost(req, res, next) {
+    try {
+      const { postId } = req.params;
+      const { status } = req.body; // Expect { status: 'PUBLISHED' } or 'ARCHIVED'
+      const currentUserId = req.user.id;
+
+      const post = await masjidService.approvePost(postId, currentUserId, status);
+
+      res.json({
+        success: true,
+        message: `Post ${status.toLowerCase()} successfully`,
+        data: post
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
    * Get specific post by ID
    */
   async getPost(req, res, next) {
@@ -140,6 +180,51 @@ class MasjidController {
   }
 
   /**
+   * Get Masjid by ID
+   */
+  async getMasjidById(req, res, next) {
+    try {
+      const { masjidId } = req.params;
+      const userId = req.user?.id; // Optional, if user is logged in
+
+      const masjid = await masjidService.getMasjidById(masjidId, userId);
+
+      if (!masjid) {
+        throw new ApiError(404, 'Masjid not found');
+      }
+
+      res.json({
+        success: true,
+        data: masjid
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * Search/Discover Masjids
+   */
+  async searchMasjids(req, res, next) {
+      try {
+          const { query, page = 1, limit = 20 } = req.query;
+          
+          const result = await masjidService.searchMasjids({
+              query,
+              page: parseInt(page),
+              limit: parseInt(limit)
+          });
+
+          res.json({
+              success: true,
+              data: result
+          });
+      } catch (error) {
+          next(error);
+      }
+  }
+
+  /**
    * Create a new Masjid
    */
   async createMasjid(req, res, next) {
@@ -152,7 +237,7 @@ class MasjidController {
               imageUrl = generateImageUrl(req.file.filename, 'masjid-covers');
           }
 
-          const masjid = await masjidService.createMasjid({
+          const masjid = await masjidService.createMasjid(req.user.id, {
               name,
               address,
               city,
@@ -244,6 +329,71 @@ class MasjidController {
       } catch (error) {
           next(error);
       }
+  }
+
+  /**
+   * Get Masjids Created by User
+   */
+  async getCreatedMasjids(req, res, next) {
+    try {
+      const { page = 1, limit = 20 } = req.query;
+      const userId = req.user.id;
+
+      const result = await masjidService.getCreatedMasjids({
+        userId,
+        page: parseInt(page),
+        limit: parseInt(limit)
+      });
+
+      res.json({
+        success: true,
+        data: result
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * Update a Masjid
+   */
+  async updateMasjid(req, res, next) {
+    try {
+      const { masjidId } = req.params;
+      const userId = req.user.id;
+      const updateData = req.body;
+
+      // Handle image upload if present
+      if (req.file) {
+        updateData.imageUrl = generateImageUrl(req.file.filename, 'masjid-covers');
+      }
+
+      const masjid = await masjidService.updateMasjid(masjidId, userId, updateData);
+
+      res.json({
+        success: true,
+        message: 'Masjid updated successfully',
+        data: masjid
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * Delete a Masjid
+   */
+  async deleteMasjid(req, res, next) {
+    try {
+      const { masjidId } = req.params;
+      const userId = req.user.id;
+
+      const result = await masjidService.deleteMasjid(masjidId, userId);
+
+      res.json(result);
+    } catch (error) {
+      next(error);
+    }
   }
 
   /**

@@ -272,6 +272,38 @@ function sensitiveOperationLogger(req, res, next) {
   next();
 }
 
+/**
+ * Paid subscription requirement middleware
+ */
+async function requirePaidSubscription(req, res, next) {
+  try {
+    if (!req.user) {
+      return next(new ApiError(401, 'Authentication required', 'AUTH_REQUIRED'));
+    }
+
+    // Check for active paid subscription
+    const activeSubscription = await prisma.userSubscription.findFirst({
+      where: {
+        userId: req.user.id,
+        status: 'active',
+        planId: { not: 'free' },
+        OR: [
+          { endDate: null },
+          { endDate: { gt: new Date() } }
+        ]
+      }
+    });
+
+    if (!activeSubscription) {
+      return next(new ApiError(403, 'Paid subscription required to perform this action', 'SUBSCRIPTION_REQUIRED'));
+    }
+
+    next();
+  } catch (error) {
+    next(error);
+  }
+}
+
 module.exports = {
   authenticateToken,
   optionalAuth,
@@ -281,5 +313,6 @@ module.exports = {
   requireParent,
   requireSelfOrAdmin,
   rateLimitByUser,
-  sensitiveOperationLogger
+  sensitiveOperationLogger,
+  requirePaidSubscription
 };
