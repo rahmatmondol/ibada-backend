@@ -102,8 +102,29 @@ class MasjidService {
               }
             },
             // Include related entities
-            event: true,
-            campaign: true
+            event: {
+                include: {
+                    _count: {
+                        select: { attendees: true }
+                    },
+                    attendees: currentUserId ? {
+                        where: { userId: currentUserId }
+                    } : false
+                }
+            },
+            campaign: {
+                include: {
+                    _count: { select: { donations: true } }
+                }
+            },
+            iftarSchedule: {
+                select: {
+                    id: true,
+                    startDate: true,
+                    endDate: true,
+                    description: true
+                }
+            }
           },
           orderBy: {
             createdAt: 'desc'
@@ -115,16 +136,33 @@ class MasjidService {
       ]);
       
       // Format posts with user interaction data
-      const formattedPosts = posts.map(post => ({
-        ...post,
-        isLiked: currentUserId ? post.likes.length > 0 : false,
-        likesCount: post._count.likes,
-        commentsCount: post._count.comments,
-        mediaUrls: post.mediaUrls ? JSON.parse(post.mediaUrls) : null,
-        tags: post.tags ? JSON.parse(post.tags) : null,
-        likes: undefined,
-        _count: undefined
-      }));
+      const formattedPosts = posts.map(post => {
+        const formattedPost = {
+            ...post,
+            isLiked: currentUserId ? post.likes.length > 0 : false,
+            likesCount: post._count.likes,
+            commentsCount: post._count.comments,
+            mediaUrls: post.mediaUrls ? JSON.parse(post.mediaUrls) : null,
+            tags: post.tags ? JSON.parse(post.tags) : null,
+            likes: undefined,
+            _count: undefined,
+        };
+
+        if (formattedPost.event) {
+            formattedPost.userEventStatus = formattedPost.event.attendees?.[0]?.status || null;
+            formattedPost.eventAttendeesCount = formattedPost.event._count?.attendees || 0;
+            // Remove internal fields
+            if (formattedPost.event.attendees) delete formattedPost.event.attendees;
+            if (formattedPost.event._count) delete formattedPost.event._count;
+        }
+
+        if (formattedPost.campaign) {
+            formattedPost.campaignDonorsCount = formattedPost.campaign._count?.donations || 0;
+            if (formattedPost.campaign._count) delete formattedPost.campaign._count;
+        }
+
+        return formattedPost;
+      });
       
       return {
         posts: formattedPosts,
@@ -144,7 +182,7 @@ class MasjidService {
   /**
    * Create a new masjid post
    */
-  async createPost(userId, { masjidId, title, content, postType, mediaUrls, tags, isPublic, eventData, campaignData }) {
+  async createPost(userId, { masjidId, title, content, postType, mediaUrls, tags, isPublic, eventData, campaignData, iftarData }) {
     try {
       // Verify masjid exists
       if (masjidId) {
@@ -179,6 +217,7 @@ class MasjidService {
       // Prepare nested writes for Event or Campaign
       let eventCreate = undefined;
       let campaignCreate = undefined;
+      let iftarCreate = undefined;
 
       if (postType === 'EVENT' && eventData) {
           eventCreate = {
@@ -208,6 +247,17 @@ class MasjidService {
           };
       }
 
+      if (postType === 'IFTAR' && iftarData) {
+          iftarCreate = {
+              create: {
+                  masjidId,
+                  startDate: new Date(iftarData.startDate || new Date()),
+                  endDate: iftarData.endDate ? new Date(iftarData.endDate) : null,
+                  description: iftarData.description
+              }
+          };
+      }
+
       const post = await prisma.masjidPost.create({
         data: {
           userId,
@@ -220,14 +270,16 @@ class MasjidService {
           isPublic: isPublic !== undefined ? isPublic : true,
           status,
           event: eventCreate,
-          campaign: campaignCreate
+          campaign: campaignCreate,
+          iftarSchedule: iftarCreate
         },
         include: {
             user: {
                 select: { id: true, firstName: true, lastName: true, profilePicture: true }
             },
             event: true,
-            campaign: true
+            campaign: true,
+            iftarSchedule: true
         }
       });
       
@@ -253,6 +305,9 @@ class MasjidService {
               },
               event: {
                   include: {
+                      _count: {
+                          select: { attendees: true }
+                      },
                       attendees: currentUserId ? {
                           where: { userId: currentUserId }
                       } : false
@@ -261,6 +316,19 @@ class MasjidService {
               campaign: {
                   include: {
                       _count: { select: { donations: true } }
+                  }
+              },
+              iftarSchedule: {
+                  include: {
+                      bookings: {
+                          select: {
+                              dayNumber: true,
+                              type: true,
+                              user: {
+                                  select: { id: true, firstName: true, lastName: true, profilePicture: true }
+                              }
+                          }
+                      }
                   }
               },
               _count: {
@@ -275,7 +343,7 @@ class MasjidService {
 
       if (!post) return null;
 
-      return {
+      const formattedPost = {
           ...post,
           isLiked: currentUserId ? post.likes.length > 0 : false,
           likesCount: post._count.likes,
@@ -285,7 +353,136 @@ class MasjidService {
           likes: undefined,
           _count: undefined,
           // Event specific
-          userEventStatus: post.event?.attendees?.[0]?.status || null
+          userEventStatus: post.event?.attendees?.[0]?.status || null,
+          eventAttendeesCount: post.event?._count?.attendees || 0,
+          campaignDonorsCount: post.campaign?._count?.donations || 0
+      };
+
+      // Clean up internal relation fields from nested objects
+      if (formattedPost.event) {
+          if (formattedPost.event.attendees) delete formattedPost.event.attendees;
+          if (formattedPost.event._count) delete formattedPost.event._count;
+      }
+      if (formattedPost.campaign) {
+          if (formattedPost.campaign._count) delete formattedPost.campaign._count;
+      }
+      if (formattedPost.iftarSchedule) {
+          // Process bookings for simpler frontend consumption if needed, 
+          // or just leave as is. Currently sending minimal user info.
+      }
+
+      return formattedPost;
+  }
+
+  /**
+   * Book Iftar Day
+   */
+  async bookIftarDay(userId, postId, { dayNumber, type, notes }) {
+      const post = await prisma.masjidPost.findUnique({
+          where: { id: postId },
+          include: { iftarSchedule: true }
+      });
+
+      if (!post || !post.iftarSchedule) {
+          throw new ApiError(404, 'Iftar schedule not found');
+      }
+
+      if (dayNumber < 1 || dayNumber > 30) {
+          throw new ApiError(400, 'Invalid day number (1-30)');
+      }
+
+      // Check existing bookings for this day
+      const existingBookings = await prisma.iftarBooking.findMany({
+          where: {
+              ramadanIftarId: post.iftarSchedule.id,
+              dayNumber
+          }
+      });
+
+      // Logic:
+      // If requesting FULL: Day must be empty.
+      // If requesting PARTIAL: Day must NOT have a FULL booking.
+      
+      const hasFullBooking = existingBookings.some(b => b.type === 'FULL');
+      
+      if (hasFullBooking) {
+          throw new ApiError(400, 'This day is already fully booked.');
+      }
+
+      if (type === 'FULL' && existingBookings.length > 0) {
+           throw new ApiError(400, 'Cannot book full day as there are already partial bookings. Join as partial or choose another day.');
+      }
+
+      // Check if user already booked this day? Maybe allow multiple partials? 
+      // "2 members can book same day" - implies multiple partials allowed.
+      // "if the member is select partial so other member can join"
+      
+      const userBooking = existingBookings.find(b => b.userId === userId);
+      if (userBooking) {
+           throw new ApiError(400, 'You have already booked this day.');
+      }
+
+      // Calculate actual date based on startDate + dayNumber - 1
+      const startDate = new Date(post.iftarSchedule.startDate);
+      const bookingDate = new Date(startDate);
+      bookingDate.setDate(startDate.getDate() + (dayNumber - 1));
+
+      const booking = await prisma.iftarBooking.create({
+          data: {
+              ramadanIftarId: post.iftarSchedule.id,
+              userId,
+              dayNumber,
+              date: bookingDate,
+              type, // FULL or PARTIAL
+              notes
+          }
+      });
+
+      return booking;
+  }
+
+  /**
+   * Get Iftar Bookings (Admin/Moderator View)
+   */
+  async getIftarBookings(postId, userId) {
+       const post = await prisma.masjidPost.findUnique({
+          where: { id: postId },
+          include: { iftarSchedule: true }
+      });
+
+      if (!post || !post.iftarSchedule) {
+          throw new ApiError(404, 'Iftar schedule not found');
+      }
+
+      // Check permission
+      const membership = await prisma.masjidMember.findUnique({
+          where: { masjidId_userId: { masjidId: post.masjidId, userId } }
+      });
+
+      if (!membership || !['ADMIN', 'MODERATOR'].includes(membership.role)) {
+          throw new ApiError(403, 'Unauthorized. Only Admins and Moderators can view full booking details.');
+      }
+
+      const bookings = await prisma.iftarBooking.findMany({
+          where: { ramadanIftarId: post.iftarSchedule.id },
+          include: {
+              user: {
+                  select: {
+                      id: true,
+                      firstName: true,
+                      lastName: true,
+                      email: true,
+                      phone: true,
+                      profilePicture: true
+                  }
+              }
+          },
+          orderBy: { dayNumber: 'asc' }
+      });
+
+      return {
+          schedule: post.iftarSchedule,
+          bookings
       };
   }
 
@@ -324,11 +521,17 @@ class MasjidService {
           }
       });
 
-      return posts.map(post => ({
+      return posts.map(post => {
+        const formattedPost = {
           ...post,
           mediaUrls: post.mediaUrls ? JSON.parse(post.mediaUrls) : null,
           tags: post.tags ? JSON.parse(post.tags) : null
-      }));
+        };
+        // Ensure no leakage in pending posts either, though unlikely to have attendees yet
+        if (formattedPost.event && formattedPost.event.attendees) delete formattedPost.event.attendees;
+        
+        return formattedPost;
+      });
   }
 
   /**

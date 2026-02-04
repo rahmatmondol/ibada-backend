@@ -128,6 +128,27 @@ router.put('/posts/:postId/status',
   asyncHandler(masjidController.approvePost)
 );
 
+/**
+ * @route   POST /api/v1/masjids/posts/:postId/iftar/book
+ * @desc    Book a day for Iftar (Full or Partial)
+ * @access  Private
+ */
+router.post('/posts/:postId/iftar/book',
+  authenticateToken,
+  requireVerification,
+  asyncHandler(masjidController.bookIftarDay)
+);
+
+/**
+ * @route   GET /api/v1/masjids/posts/:postId/iftar/admin
+ * @desc    Get full Iftar booking details (Admin/Moderator only)
+ * @access  Private
+ */
+router.get('/posts/:postId/iftar/admin',
+  authenticateToken,
+  asyncHandler(masjidController.getIftarBookings)
+);
+
 // ===================
 // INTERACTION ROUTES
 // ===================

@@ -49,7 +49,8 @@ class MasjidController {
           tags, 
           isPublic = true,
           eventData,
-          campaignData
+          campaignData,
+          iftarData
       } = req.body;
       
       if (!content && postType !== 'EVENT') { // Event might just have title/desc
@@ -71,6 +72,9 @@ class MasjidController {
       }
       if (typeof campaignData === 'string') {
           try { campaignData = JSON.parse(campaignData); } catch(e) {}
+      }
+      if (typeof iftarData === 'string') {
+          try { iftarData = JSON.parse(iftarData); } catch(e) {}
       }
 
       // Handle image upload if provided
@@ -103,7 +107,8 @@ class MasjidController {
         tags,
         isPublic,
         eventData,
-        campaignData
+        campaignData,
+        iftarData
       });
       
       res.status(201).json({
@@ -487,6 +492,50 @@ class MasjidController {
               page: parseInt(page),
               limit: parseInt(limit)
           });
+
+          res.json({
+              success: true,
+              data: result
+          });
+      } catch (error) {
+          next(error);
+      }
+  }
+
+  /**
+   * Book Iftar Day
+   */
+  async bookIftarDay(req, res, next) {
+      try {
+          const { postId } = req.params;
+          const { dayNumber, type, notes } = req.body;
+          const userId = req.user.id;
+
+          const booking = await masjidService.bookIftarDay(userId, postId, {
+              dayNumber: parseInt(dayNumber),
+              type,
+              notes
+          });
+
+          res.status(201).json({
+              success: true,
+              message: 'Iftar day booked successfully',
+              data: booking
+          });
+      } catch (error) {
+          next(error);
+      }
+  }
+
+  /**
+   * Get Iftar Bookings (Admin)
+   */
+  async getIftarBookings(req, res, next) {
+      try {
+          const { postId } = req.params;
+          const userId = req.user.id;
+
+          const result = await masjidService.getIftarBookings(postId, userId);
 
           res.json({
               success: true,

@@ -45,6 +45,7 @@ model User {
   masjidPosts     MasjidPost[]
   eventAttendance EventAttendee[]
   campaignDonations CampaignDonation[]
+  iftarBookings   IftarBooking[]
 
 
   postComments    PostComment[]
@@ -271,6 +272,7 @@ model Masjid {
   posts       MasjidPost[]
   events      MasjidEvent[]
   campaigns   MasjidCampaign[]
+  iftarSchedules RamadanIftar[]
 
   @@map("masjids")
 }
@@ -317,8 +319,45 @@ model MasjidPost {
   // Specific Relations
   event         MasjidEvent?
   campaign      MasjidCampaign?
+  iftarSchedule RamadanIftar?
 
   @@map("masjid_posts")
+}
+
+// Ramadan Iftar model (Linked to Post)
+model RamadanIftar {
+  id          String   @id @default(cuid())
+  masjidId    String   @map("masjid_id")
+  postId      String?  @unique @map("post_id")
+  startDate   DateTime @map("start_date") // To calculate the 30 days
+  endDate     DateTime? @map("end_date")
+  description String?
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  masjid      Masjid      @relation(fields: [masjidId], references: [id], onDelete: Cascade)
+  post        MasjidPost? @relation(fields: [postId], references: [id], onDelete: Cascade)
+  bookings    IftarBooking[]
+
+  @@map("ramadan_iftars")
+}
+
+// Iftar Booking model
+model IftarBooking {
+  id             String   @id @default(cuid())
+  ramadanIftarId String   @map("ramadan_iftar_id")
+  userId         String   @map("user_id")
+  date           DateTime // The specific date booked
+  dayNumber      Int      // 1-30 (Day of Ramadan)
+  type           String   @default("FULL") // FULL, PARTIAL
+  notes          String?
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  ramadanIftar RamadanIftar @relation(fields: [ramadanIftarId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("iftar_bookings")
 }
 
 // Masjid Event model
