@@ -10,6 +10,66 @@ const prisma = getPrismaClient();
  */
 class AmolService {
   /**
+   * Helper to check and reset Amol status based on completion type
+   */
+  async checkAndResetAmolStatus(userAmol) {
+    if (!userAmol || !userAmol.isCompleted || !userAmol.lastCompletedDate || !userAmol.amol) return userAmol;
+
+    const completionType = userAmol.amol.completionType || 'incremental';
+    
+    // If not a reset type, return as is
+    if (!['daily_reset', 'weekly_reset', 'monthly_reset'].includes(completionType)) {
+        return userAmol;
+    }
+
+    const lastCompleted = new Date(userAmol.lastCompletedDate);
+    const now = new Date();
+    let shouldReset = false;
+
+    if (completionType === 'daily_reset') {
+        // Reset if last completed date is before today (midnight)
+        const today = new Date(now);
+        today.setHours(0, 0, 0, 0);
+        if (lastCompleted < today) {
+            shouldReset = true;
+        }
+    } else if (completionType === 'weekly_reset') {
+        // Reset if last completed date is before this week's start (Sunday)
+        const startOfWeek = new Date(now);
+        const day = startOfWeek.getDay(); // 0 is Sunday
+        const diff = startOfWeek.getDate() - day;
+        startOfWeek.setDate(diff);
+        startOfWeek.setHours(0, 0, 0, 0);
+        
+        if (lastCompleted < startOfWeek) {
+            shouldReset = true;
+        }
+    } else if (completionType === 'monthly_reset') {
+        // Reset if last completed date is before this month's start
+        const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+        if (lastCompleted < startOfMonth) {
+            shouldReset = true;
+        }
+    }
+
+    if (shouldReset) {
+        // Update DB
+        const updated = await prisma.userAmol.update({
+            where: { id: userAmol.id },
+            data: {
+                isCompleted: false,
+                currentProgress: 0
+                // Keep lastCompletedDate for history reference
+            }
+        });
+        // Merge with amol data for consistency
+        return { ...userAmol, ...updated };
+    }
+
+    return userAmol;
+  }
+
+  /**
    * Get all Amols with pagination and filtering
    */
   async getAmols({ page = 1, limit = 100, category, type, search, status, userId }) {
@@ -1408,10 +1468,15 @@ class AmolService {
         }
       });
 
+      // Check and reset statuses for daily/weekly/monthly amols
+      const processedAmols = await Promise.all(userAmols.map(async (ua) => {
+        return await this.checkAndResetAmolStatus(ua);
+      }));
+
       const total = await prisma.userAmol.count({ where });
 
       return {
-        userAmols: userAmols.map(userAmol => ({
+        userAmols: processedAmols.map(userAmol => ({
           ...userAmol,
           amol: {
             ...userAmol.amol,
@@ -1444,7 +1509,34 @@ class AmolService {
       }
 
       if (userAmol.isCompleted && userAmol.amol.completionType !== 'reset') {
-        throw new ApiError(400, 'Amol already completed', ErrorCodes.VALIDATION_ERROR);
+        // Check if we can reset based on time
+        const completionType = userAmol.amol.completionType || 'incremental';
+        let canRecomplete = false;
+        
+        if (['daily_reset', 'weekly_reset', 'monthly_reset'].includes(completionType)) {
+            const lastCompleted = new Date(userAmol.lastCompletedDate);
+            const now = new Date();
+            
+            if (completionType === 'daily_reset') {
+                const today = new Date(now);
+                today.setHours(0, 0, 0, 0);
+                if (lastCompleted < today) canRecomplete = true;
+            } else if (completionType === 'weekly_reset') {
+                const startOfWeek = new Date(now);
+                const day = startOfWeek.getDay();
+                const diff = startOfWeek.getDate() - day;
+                startOfWeek.setDate(diff);
+                startOfWeek.setHours(0, 0, 0, 0);
+                if (lastCompleted < startOfWeek) canRecomplete = true;
+            } else if (completionType === 'monthly_reset') {
+                const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+                if (lastCompleted < startOfMonth) canRecomplete = true;
+            }
+        }
+
+        if (!canRecomplete && completionType !== 'incremental') {
+             throw new ApiError(400, 'Amol already completed', ErrorCodes.VALIDATION_ERROR);
+        }
       }
 
       // Handle completion types logic
@@ -1528,8 +1620,8 @@ class AmolService {
          updateData.lastCompletedDate = new Date();
       }
 
-      // If daily_reset, and we are completing it now
-      if (isCompleted && completionType === 'daily_reset') {
+      // If reset type, and we are completing it now, update lastCompletedDate
+      if (isCompleted && ['daily_reset', 'weekly_reset', 'monthly_reset'].includes(completionType)) {
          updateData.lastCompletedDate = new Date();
       }
 
