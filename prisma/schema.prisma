@@ -63,6 +63,13 @@ model User {
   conversations   Conversation[]
   messages        Message[]
   feedback        Feedback[]
+  
+  // LMS Relations
+  enrollments     Enrollment[]
+  testResults     TestResult[]
+  assignedTasks   UserTask[]          @relation("AssignedToUser")
+  createdTasks    UserTask[]          @relation("TaskAdmin")
+
   parent          User?     @relation("UserParent", fields: [parentId], references: [id])
   children        User[]    @relation("UserParent")
 
@@ -1288,4 +1295,94 @@ model YwtlLike {
 
   @@unique([videoId, userId])
   @@map("ywtl_likes")
+}
+
+// ===== LMS (Learning Management System) MODELS =====
+
+// Core Lesson Model
+model Lesson {
+  id          String       @id @default(cuid())
+  title       String
+  content     String       @db.Text
+  videoUrl    String?      @map("video_url")
+  order       Int          @default(0)
+  isActive    Boolean      @default(true) @map("is_active")
+  createdAt   DateTime     @default(now()) @map("created_at")
+  updatedAt   DateTime     @updatedAt @map("updated_at")
+  
+  enrollments Enrollment[]
+  tests       Test[]
+  tasks       UserTask[]
+
+  @@map("lms_lessons")
+}
+
+// User Enrollment & Progress
+model Enrollment {
+  id          String    @id @default(cuid())
+  userId      String    @map("user_id")
+  lessonId    String    @map("lesson_id")
+  status      String    @default("JOINED") // JOINED, IN_PROGRESS, COMPLETED
+  progress    Float     @default(0)
+  completedAt DateTime? @map("completed_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+  
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  lesson      Lesson    @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, lessonId])
+  @@map("lms_enrollments")
+}
+
+// Testing System
+model Test {
+  id          String   @id @default(cuid())
+  lessonId    String   @map("lesson_id")
+  title       String
+  questions   Json     // Array of {question, options, correctAnswer}
+  passingScore Int     @default(70) @map("passing_score")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+  
+  lesson      Lesson   @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  results     TestResult[]
+
+  @@map("lms_tests")
+}
+
+model TestResult {
+  id        String   @id @default(cuid())
+  testId    String   @map("test_id")
+  userId    String   @map("user_id")
+  score     Int
+  grade     String?  // A, B, C, etc.
+  status    String   // PASSED, FAILED
+  createdAt DateTime @default(now()) @map("created_at")
+  
+  test      Test     @relation(fields: [testId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("lms_test_results")
+}
+
+// Personalized Admin Tasks
+model UserTask {
+  id          String    @id @default(cuid())
+  lessonId    String?   @map("lesson_id")
+  userId      String    @map("user_id")
+  adminId     String    @map("admin_id")
+  title       String
+  description String?   @db.Text
+  priority    String    @default("MEDIUM") // LOW, MEDIUM, HIGH
+  status      String    @default("PENDING") // PENDING, COMPLETED, REVIEWED
+  dueDate     DateTime? @map("due_date")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+  
+  user        User      @relation("AssignedToUser", fields: [userId], references: [id], onDelete: Cascade)
+  admin       User      @relation("TaskAdmin", fields: [adminId], references: [id], onDelete: Cascade)
+  lesson      Lesson?   @relation(fields: [lessonId], references: [id], onDelete: SetNull)
+
+  @@map("lms_user_tasks")
 }

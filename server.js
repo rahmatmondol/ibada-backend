@@ -29,6 +29,7 @@ const quranRoutes = require('./routes/quranRoutes');
 const ywtlRoutes = require('./routes/ywtlRoutes');
 const mcpRoutes = require('./routes/mcpRoutes');
 const masjidRoutes = require('./routes/masjidRoutes');
+const lmsRoutes = require('./routes/lmsRoutes');
 
 // Import Socket.IO handlers
 const AIChatSocket = require('./sockets/aiChatSocket');
@@ -150,6 +151,7 @@ app.use(`/api/${apiVersion}/quran-groups`, quranGroupRoutes);
 app.use(`/api/${apiVersion}/quran`, quranRoutes);
 app.use(`/api/${apiVersion}/ywtl`, ywtlRoutes);
 app.use(`/api/${apiVersion}/mcp`, mcpRoutes);
+app.use(`/api/${apiVersion}/lms`, lmsRoutes);
 
 
 // Welcome route

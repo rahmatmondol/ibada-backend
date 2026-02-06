@@ -1,0 +1,30 @@
+const express = require('express');
+const lmsController = require('../controllers/lmsController');
+const { authenticateToken, requireAdmin } = require('../middleware/auth');
+
+const router = express.Router();
+
+// --- Lesson Routes ---
+router.get('/lessons', authenticateToken, lmsController.getLessons);
+router.get('/lessons/:id', authenticateToken, lmsController.getLesson);
+router.post('/lessons', authenticateToken, requireAdmin, lmsController.createLesson);
+router.put('/lessons/:id', authenticateToken, requireAdmin, lmsController.updateLesson);
+router.delete('/lessons/:id', authenticateToken, requireAdmin, lmsController.deleteLesson);
+
+// --- Enrollment & Progress Routes ---
+router.post('/enroll', authenticateToken, lmsController.enroll);
+router.post('/progress', authenticateToken, lmsController.updateProgress);
+
+// --- Testing Routes ---
+router.post('/lessons/:lessonId/tests', authenticateToken, requireAdmin, lmsController.createTest);
+router.delete('/tests/:testId', authenticateToken, requireAdmin, lmsController.deleteTest);
+router.post('/tests/:testId/submit', authenticateToken, lmsController.submitTest);
+
+// --- Admin Activity & Task Routes ---
+router.get('/lessons/:id/enrollments', authenticateToken, requireAdmin, lmsController.getLessonEnrollments);
+router.get('/admin/activity', authenticateToken, requireAdmin, lmsController.getAdminActivity);
+router.post('/admin/tasks', authenticateToken, requireAdmin, lmsController.assignTask);
+router.get('/user/tasks', authenticateToken, lmsController.getUserTasks);
+router.patch('/tasks/:taskId/status', authenticateToken, lmsController.updateTaskStatus);
+
+module.exports = router;
