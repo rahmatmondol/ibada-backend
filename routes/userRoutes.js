@@ -121,6 +121,40 @@ router.delete('/children/:childId',
 );
 
 /**
+ * @route   POST /api/v1/users/children/:childId/assign-amol
+ * @desc    Assign Amol to child
+ * @access  Private (Parents only)
+ */
+router.post('/children/:childId/assign-amol', 
+  authenticateToken,
+  requireParent,
+  userRateLimit,
+  asyncHandler(userController.assignAmolToChild)
+);
+
+/**
+ * @route   GET /api/v1/users/children/:childId/stats
+ * @desc    Get child statistics
+ * @access  Private (Parents only)
+ */
+router.get('/children/:childId/stats', 
+  authenticateToken,
+  requireParent,
+  asyncHandler(userController.getChildStatistics)
+);
+
+/**
+ * @route   GET /api/v1/users/children/:childId/activities
+ * @desc    Get child recent activities
+ * @access  Private (Parents only)
+ */
+router.get('/children/:childId/activities', 
+  authenticateToken,
+  requireParent,
+  asyncHandler(userController.getChildActivities)
+);
+
+/**
  * @route   GET /api/v1/users/settings
  * @desc    Get user settings
  * @access  Private

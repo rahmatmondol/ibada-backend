@@ -84,7 +84,7 @@ app.use((req, res, next) => {
   if (req.path.startsWith('/api/v1/mcp')) {
     next();
   } else {
-    express.json({ limit: '100mb' })(req, res, next);
+    express.json({ limit: '500mb' })(req, res, next);
   }
 });
 
@@ -92,7 +92,7 @@ app.use((req, res, next) => {
   if (req.path.startsWith('/api/v1/mcp')) {
     next();
   } else {
-    express.urlencoded({ extended: true, limit: '100mb' })(req, res, next);
+    express.urlencoded({ extended: true, limit: '500mb' })(req, res, next);
   }
 });
 

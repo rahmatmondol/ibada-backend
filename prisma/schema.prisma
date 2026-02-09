@@ -793,6 +793,7 @@ model Amol {
   juzSelections    AmolJuzSelection[]
   dhikr            Dhikr?
   duas             AmolDua[]
+  assignedTasks    UserTask[]
 
   @@map("amols")
 }
@@ -1383,6 +1384,8 @@ model UserTask {
   user        User      @relation("AssignedToUser", fields: [userId], references: [id], onDelete: Cascade)
   admin       User      @relation("TaskAdmin", fields: [adminId], references: [id], onDelete: Cascade)
   lesson      Lesson?   @relation(fields: [lessonId], references: [id], onDelete: SetNull)
+  amolId      String?   @map("amol_id")
+  amol        Amol?     @relation(fields: [amolId], references: [id], onDelete: SetNull)
 
   @@map("lms_user_tasks")
 }

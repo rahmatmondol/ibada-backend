@@ -590,26 +590,33 @@ const validateAmolId = [
   validateRequest
 ];
 
+const validateAssignTask = [
+  param('childId')
+    .trim()
+    .notEmpty()
+    .matches(/^c[a-z0-9]{24,}$/)
+    .withMessage('Child ID must be a valid CUID'),
 
-module.exports = {
-  validateRequest,
-  contentFilter,
-  islamicContentValidator,
-  validateChatRateLimit,
-  sanitizeInput,
-  validateConversationAccess,
-  validateAIMessageContent,
-  validateFeedbackContent,
-  validateAmol,
-  validateAmolCategory,
-  validateAmolParticipation,
-  validateAmolCompletion,
-  validateAmolIncrement,
-  validateSchedule,
-  validateAmolSchedule,
-  validateAmolGroup,
-  validateAmolId,
-};
+  body('amolId')
+    .trim()
+    .notEmpty()
+    .matches(/^c[a-z0-9]{24,}$/)
+    .withMessage('Amol ID must be a valid CUID'),
+
+  body('date')
+    .notEmpty()
+    .isISO8601()
+    .withMessage('Date must be a valid ISO 8601 date'),
+
+  body('note')
+    .optional()
+    .trim()
+    .isLength({ max: 500 })
+    .withMessage('Note must not exceed 500 characters'),
+
+  validateRequest
+];
+
 // Juz selection validation
 const validateJuzSelection = [
   param('id')
@@ -675,11 +682,30 @@ const validateAyahMetadata = [
   validateRequest
 ];
 
-module.exports.validateSurahMetadata = validateSurahMetadata;
-module.exports.validateJuzMetadata = validateJuzMetadata;
-module.exports.validateAyahMetadata = validateAyahMetadata;
-
-module.exports.validateJuzSelection = validateJuzSelection;
-module.exports.validateSurahImport = validateSurahImport;
-module.exports.validateJuzImport = validateJuzImport;
-module.exports.validateEditionId = validateEditionId;
+module.exports = {
+  validateRequest,
+  contentFilter,
+  islamicContentValidator,
+  validateChatRateLimit,
+  sanitizeInput,
+  validateConversationAccess,
+  validateAIMessageContent,
+  validateFeedbackContent,
+  validateAmol,
+  validateAmolCategory,
+  validateAmolParticipation,
+  validateAmolCompletion,
+  validateAmolIncrement,
+  validateSchedule,
+  validateAmolSchedule,
+  validateAmolGroup,
+  validateAmolId,
+  validateAssignTask,
+  validateSurahMetadata,
+  validateJuzMetadata,
+  validateAyahMetadata,
+  validateJuzSelection,
+  validateSurahImport,
+  validateJuzImport,
+  validateEditionId
+};

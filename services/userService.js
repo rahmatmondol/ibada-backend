@@ -739,6 +739,209 @@ class UserService {
       throw new ApiError(500, 'Failed to bulk search users');
     }
   }
+
+  /**
+   * Assign Amol task to child
+   */
+  async assignAmolToChild(parentId, childId, taskData) {
+    try {
+      const { amolId, date, note } = taskData;
+
+      // Verify parent-child relationship
+      const child = await prisma.user.findUnique({
+        where: { id: childId },
+        select: { parentId: true }
+      });
+
+      if (!child) {
+        throw new ApiError(404, 'Child not found');
+      }
+
+      if (child.parentId !== parentId) {
+        throw new ApiError(403, 'You can only assign tasks to your own children');
+      }
+
+      // Verify Amol exists
+      const amol = await prisma.amol.findUnique({
+        where: { id: amolId }
+      });
+
+      if (!amol) {
+        throw new ApiError(404, 'Amol not found');
+      }
+
+      // Create UserTask
+      const task = await prisma.userTask.create({
+        data: {
+          userId: childId,
+          adminId: parentId, // Parent is the admin/creator of the task
+          amolId: amolId,
+          title: amol.title,
+          description: note,
+          dueDate: new Date(date),
+          status: 'PENDING',
+          priority: 'MEDIUM'
+        }
+      });
+
+      return {
+        id: task.id,
+        childId: task.userId,
+        amolId: task.amolId,
+        status: task.status,
+        dueDate: task.dueDate,
+        note: task.description
+      };
+    } catch (error) {
+      if (error instanceof ApiError) throw error;
+      console.error('[USER] Error assigning task to child:', error);
+      throw new ApiError(500, 'Failed to assign task');
+    }
+  }
+
+  /**
+   * Get child statistics
+   */
+  async getChildStatistics(parentId, childId) {
+    try {
+      // Verify parent-child relationship
+      const child = await prisma.user.findUnique({
+        where: { id: childId },
+        select: { parentId: true, totalPoints: true }
+      });
+
+      if (!child) {
+        throw new ApiError(404, 'Child not found');
+      }
+
+      if (child.parentId !== parentId) {
+        throw new ApiError(403, 'You can only view stats for your own children');
+      }
+
+      const [streakResult, completedTasks] = await Promise.all([
+        prisma.userAmol.aggregate({
+          where: { userId: childId },
+          _max: { streakCount: true }
+        }),
+        prisma.userTask.count({
+          where: { 
+            userId: childId,
+            status: 'COMPLETED'
+          }
+        })
+      ]);
+
+      const maxStreak = streakResult._max.streakCount || 0;
+
+      return {
+        total_points: child.totalPoints,
+        streak_days: maxStreak,
+        badges_earned: 0,
+        tasks_completed: completedTasks
+      };
+    } catch (error) {
+      if (error instanceof ApiError) throw error;
+      console.error('[USER] Error getting child stats:', error);
+      throw new ApiError(500, 'Failed to get child stats');
+    }
+  }
+
+  /**
+   * Get child recent activities
+   */
+  async getChildActivities(parentId, childId, options = {}) {
+    try {
+      const { limit = 10 } = options;
+      const takeLimit = parseInt(limit);
+
+      // Verify parent-child relationship
+      const child = await prisma.user.findUnique({
+        where: { id: childId },
+        select: { parentId: true }
+      });
+
+      if (!child) {
+        throw new ApiError(404, 'Child not found');
+      }
+
+      if (child.parentId !== parentId) {
+        throw new ApiError(403, 'You can only view activities for your own children');
+      }
+
+      const [tasks, userAmols, prayerLogs, tasbihSessions] = await Promise.all([
+        prisma.userTask.findMany({
+          where: { userId: childId },
+          orderBy: { updatedAt: 'desc' },
+          take: takeLimit,
+          include: { amol: { include: { category: true } } }
+        }),
+        prisma.userAmol.findMany({
+          where: { 
+            userId: childId,
+            isCompleted: true 
+          },
+          orderBy: { updatedAt: 'desc' },
+          take: takeLimit,
+          include: { amol: { include: { category: true } } }
+        }),
+        prisma.prayerLog.findMany({
+          where: { userId: childId },
+          orderBy: { createdAt: 'desc' },
+          take: takeLimit
+        }),
+        prisma.tasbihSession.findMany({
+          where: { userId: childId, isCompleted: true },
+          orderBy: { updatedAt: 'desc' },
+          take: takeLimit
+        })
+      ]);
+
+      // Normalize and combine
+      const activities = [
+        ...tasks.map(t => ({
+          id: t.id,
+          type: 'TASK',
+          title: t.title,
+          points: t.amol?.rewardPoints || 0,
+          timestamp: t.updatedAt,
+          details: { status: t.status }
+        })),
+        ...userAmols.map(ua => ({
+          id: ua.id,
+          type: ua.amol?.category?.name?.toUpperCase() || 'AMOL',
+          title: ua.amol.title,
+          points: ua.pointsEarned,
+          timestamp: ua.updatedAt || ua.createdAt,
+          details: { streak: ua.streakCount }
+        })),
+        ...prayerLogs.map(pl => ({
+          id: pl.id,
+          type: 'PRAYER',
+          title: pl.prayerName,
+          points: 0,
+          timestamp: pl.createdAt,
+          details: { time: pl.prayerTime }
+        })),
+        ...tasbihSessions.map(ts => ({
+          id: ts.id,
+          type: 'TASBIH',
+          title: ts.tasbihName || 'Tasbih',
+          points: ts.pointsEarned,
+          timestamp: ts.updatedAt || ts.completedAt,
+          details: { count: ts.currentCount }
+        }))
+      ];
+
+      // Sort by timestamp desc and take top N
+      return activities
+        .sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp))
+        .slice(0, takeLimit);
+    } catch (error) {
+      if (error instanceof ApiError) throw error;
+      console.error('[USER] Error getting child activities:', error);
+      throw new ApiError(500, 'Failed to get child activities');
+    }
+  }
 }
 
 module.exports = new UserService();

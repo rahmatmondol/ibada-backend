@@ -407,6 +407,73 @@ class UserController {
       next(error);
     }
   }
+
+  /**
+   * Assign Amol to child
+   */
+  async assignAmolToChild(req, res, next) {
+    try {
+      const { childId } = req.params;
+      const { amolId, date, note } = req.body;
+      const parentId = req.user.id;
+
+      const task = await userService.assignAmolToChild(parentId, childId, {
+        amolId,
+        date,
+        note
+      });
+
+      res.status(201).json({
+        success: true,
+        message: 'Task assigned successfully',
+        data: task
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * Get child statistics
+   */
+  async getChildStatistics(req, res, next) {
+    try {
+      const { childId } = req.params;
+      const parentId = req.user.id;
+
+      const stats = await userService.getChildStatistics(parentId, childId);
+
+      res.json({
+        success: true,
+        data: stats
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * Get child recent activities
+   */
+  async getChildActivities(req, res, next) {
+    try {
+      const { childId } = req.params;
+      const parentId = req.user.id;
+      const { limit, page } = req.query;
+
+      const activities = await userService.getChildActivities(parentId, childId, {
+        limit,
+        page
+      });
+
+      res.json({
+        success: true,
+        data: activities
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
 }
 
 module.exports = new UserController();
