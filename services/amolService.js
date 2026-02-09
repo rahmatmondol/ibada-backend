@@ -2,6 +2,7 @@ const { getPrismaClient } = require('../config/database');
 const { ApiError, ErrorCodes } = require('../utils/apiError');
 const { redisUtils, cacheKeys } = require('../config/redis');
 const { generateImageUrl, generateAudioUrl } = require('../middleware/upload');
+const notificationService = require('./notificationService');
 
 const prisma = getPrismaClient();
 
@@ -1662,6 +1663,42 @@ class AmolService {
              where: { id: userId },
              data: { totalPoints: { increment: userAmol.amol.rewardPoints } }
            });
+        }
+      }
+
+      if (isCompleted && updatedUserAmol.amol?.id) {
+        const pendingTask = await prisma.userTask.findFirst({
+          where: {
+            userId,
+            amolId: updatedUserAmol.amol.id,
+            status: { not: 'COMPLETED' }
+          },
+          orderBy: { dueDate: 'asc' }
+        });
+
+        if (pendingTask?.adminId) {
+          await prisma.userTask.update({
+            where: { id: pendingTask.id },
+            data: { status: 'COMPLETED' }
+          });
+
+          const child = await prisma.user.findUnique({
+            where: { id: userId },
+            select: { firstName: true, lastName: true }
+          });
+
+          const childName = [child?.firstName, child?.lastName].filter(Boolean).join(' ') || 'Your child';
+
+          await notificationService.createNotification(pendingTask.adminId, {
+            title: 'Task Completed',
+            message: `${childName} completed: ${pendingTask.title}`,
+            notificationType: 'TASK_COMPLETED',
+            data: {
+              taskId: pendingTask.id,
+              childId: userId,
+              amolId: pendingTask.amolId
+            }
+          });
         }
       }
 

@@ -176,24 +176,20 @@ class NotificationService {
    */
   async getSettings(userId) {
     try {
-      let settings = await prisma.userNotificationSettings.findUnique({
-        where: { userId }
+      // Use upsert to handle race conditions where settings might be created by parallel requests
+      const settings = await prisma.userNotificationSettings.upsert({
+        where: { userId },
+        update: {}, // No operation if exists
+        create: {
+          userId,
+          prayerReminders: true,
+          communityNotifications: true,
+          systemNotifications: true,
+          pushNotifications: true,
+          emailNotifications: false,
+          reminderMinutesBefore: 10
+        }
       });
-      
-      if (!settings) {
-        // Create default settings
-        settings = await prisma.userNotificationSettings.create({
-          data: {
-            userId,
-            prayerReminders: true,
-            communityNotifications: true,
-            systemNotifications: true,
-            pushNotifications: true,
-            emailNotifications: false,
-            reminderMinutesBefore: 10
-          }
-        });
-      }
       
       return settings;
     } catch (error) {
@@ -440,7 +436,7 @@ class NotificationService {
       // or a job queue for this. For now, batch processing is fine.
       const tokens = await prisma.pushNotificationToken.findMany({
         where: { isActive: true },
-        select: { deviceToken: true }
+        select: { deviceToken: true, userId: true }
       });
       
       if (tokens.length === 0) {
@@ -448,6 +444,25 @@ class NotificationService {
       }
       
       const deviceTokens = tokens.map(t => t.deviceToken);
+      const dataPayload = data ? data : {};
+      const dataString = data ? JSON.stringify(data) : null;
+      const targetUsers = await prisma.pushNotificationToken.findMany({
+        where: { isActive: true },
+        distinct: ['userId'],
+        select: { userId: true }
+      });
+
+      if (targetUsers.length > 0) {
+        await prisma.notification.createMany({
+          data: targetUsers.map(({ userId }) => ({
+            userId,
+            title,
+            message,
+            notificationType: 'SYSTEM',
+            data: dataString
+          }))
+        });
+      }
       
       // Firebase multicast limit is 500 tokens per batch
       const batchSize = 500;
@@ -463,7 +478,7 @@ class NotificationService {
             title,
             body: message
           },
-          data: data || {}
+          data: dataPayload
         };
         
         const response = await firebaseService.sendMulticastNotification(payload);
@@ -475,7 +490,7 @@ class NotificationService {
       }
       
       console.log('[NOTIFICATION] Broadcast sent', { successCount, failureCount });
-      return { success: true, sent: successCount, failed: failureCount };
+      return { success: true, sent: successCount, failed: failureCount, stored: targetUsers.length };
       
     } catch (error) {
       console.error('[ERROR] Send broadcast notification failed:', error);

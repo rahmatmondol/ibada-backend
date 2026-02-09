@@ -1,5 +1,6 @@
 const { getPrismaClient } = require('../config/database');
 const { ApiError } = require('../utils/apiError');
+const notificationService = require('./notificationService');
 
 class LMSService {
   constructor() {
@@ -343,7 +344,7 @@ class LMSService {
   }
 
   async assignTask(adminId, data) {
-    return this.prisma.userTask.create({
+    const task = await this.prisma.userTask.create({
       data: {
         adminId,
         userId: data.userId,
@@ -354,6 +355,21 @@ class LMSService {
         status: 'PENDING',
       },
     });
+
+    if (task.userId) {
+      await notificationService.createNotification(task.userId, {
+        title: 'New Task Assigned',
+        message: `A new task was assigned: ${task.title}`,
+        notificationType: 'LMS_TASK_ASSIGNED',
+        data: {
+          taskId: task.id,
+          adminId: task.adminId,
+          lessonId: task.lessonId
+        }
+      });
+    }
+
+    return task;
   }
 
   async getUserTasks(userId) {
@@ -378,10 +394,32 @@ class LMSService {
       throw ApiError.forbidden('Task not found or access denied');
     }
 
-    return this.prisma.userTask.update({
+    const updatedTask = await this.prisma.userTask.update({
       where: { id: taskId },
       data: { status },
     });
+
+    if (status === 'COMPLETED' && task.status !== 'COMPLETED' && task.adminId) {
+      const child = await this.prisma.user.findUnique({
+        where: { id: userId },
+        select: { firstName: true, lastName: true }
+      });
+
+      const childName = [child?.firstName, child?.lastName].filter(Boolean).join(' ') || 'Your child';
+
+      await notificationService.createNotification(task.adminId, {
+        title: 'Task Completed',
+        message: `${childName} completed: ${task.title}`,
+        notificationType: 'TASK_COMPLETED',
+        data: {
+          taskId: task.id,
+          childId: userId,
+          amolId: task.amolId
+        }
+      });
+    }
+
+    return updatedTask;
   }
 }
 

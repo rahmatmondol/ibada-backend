@@ -2,6 +2,7 @@ const { getPrismaClient } = require('../config/database');
 const { redisUtils, cacheKeys } = require('../config/redis');
 const { ApiError } = require('../utils/apiError');
 const bcrypt = require('bcryptjs');
+const notificationService = require('./notificationService');
 
 const prisma = getPrismaClient();
 
@@ -234,6 +235,7 @@ class UserService {
           dateOfBirth: true,
           gender: true,
           isVerified: true,
+          profilePicture: true,
           isActive: true,
           createdAt: true,
           updatedAt: true
@@ -321,7 +323,7 @@ class UserService {
       });
 
       console.log(`[USER] Child account created: ${child.id} by parent: ${parentId}`);
-      
+
       return {
         child,
         defaultPassword // Return this so parent can share with child
@@ -536,7 +538,7 @@ class UserService {
       const skip = (page - 1) * limit;
 
       const where = {};
-      
+
       if (accountType) {
         where.accountType = accountType;
       }
@@ -784,6 +786,18 @@ class UserService {
         }
       });
 
+      await notificationService.createNotification(childId, {
+        title: 'New Task Assigned',
+        message: `Your parent assigned you: ${amol.title}`,
+        notificationType: 'TASK_ASSIGNED',
+        data: {
+          taskId: task.id,
+          amolId: amol.id,
+          dueDate: task.dueDate,
+          parentId
+        }
+      });
+
       return {
         id: task.id,
         childId: task.userId,
@@ -824,7 +838,7 @@ class UserService {
           _max: { streakCount: true }
         }),
         prisma.userTask.count({
-          where: { 
+          where: {
             userId: childId,
             status: 'COMPLETED'
           }
@@ -876,9 +890,9 @@ class UserService {
           include: { amol: { include: { category: true } } }
         }),
         prisma.userAmol.findMany({
-          where: { 
+          where: {
             userId: childId,
-            isCompleted: true 
+            isCompleted: true
           },
           orderBy: { updatedAt: 'desc' },
           take: takeLimit,

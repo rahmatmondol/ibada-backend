@@ -120,3 +120,98 @@ On submit, send the payload:
 **Error Handling:**
 - **404 Child/Amol not found:** Show error alert.
 - **403 Forbidden:** Ensure the user is logged in as the parent of this child.
+
+---
+
+## 3. Notifications Integration
+
+### A. Notification Center
+**Endpoint:** `GET /api/v1/notifications`
+
+**Usage:**
+- Fetch this list to display the notification center/inbox.
+- Supports pagination: `?page=1&limit=20`.
+- Supports filtering: `?type=SYSTEM` or `?isRead=false`.
+
+**Response:**
+```json
+{
+  "success": true,
+  "message": "Notifications retrieved successfully",
+  "data": {
+    "notifications": [
+      {
+        "id": "uuid",
+        "title": "New Task Assigned",
+        "message": "Your parent assigned you: Read Surah Kahf",
+        "type": "TASK_ASSIGNED",
+        "isRead": false,
+        "data": { "taskId": "...", "amolId": "..." },
+        "createdAt": "2024-03-20T10:00:00Z"
+      }
+    ],
+    "pagination": {
+      "page": 1,
+      "limit": 20,
+      "total": 5,
+      "pages": 1
+    },
+    "unreadCount": 3
+  }
+}
+```
+
+### B. Badge Counter
+**Endpoint:** `GET /api/v1/notifications/unread-count`
+
+**Usage:**
+- Call periodically (e.g., every 5 minutes) or on app resume to update the red badge on the bell icon.
+
+**Response:**
+```json
+{
+  "success": true,
+  "data": {
+    "unreadCount": 3
+  }
+}
+```
+
+### C. Marking as Read
+**Single:** `PUT /api/v1/notifications/:id/read`
+- Call when a user taps a notification item.
+
+**Mark All:** `PUT /api/v1/notifications/read-all`
+- Call when user taps "Mark all as read" in the UI header.
+
+### D. Push Token Registration
+**Endpoint:** `POST /api/v1/notifications/push-token`
+
+**Usage:**
+- Call this immediately after login (and on token refresh) if you have an FCM token.
+- **Payload:**
+```json
+{
+  "deviceToken": "fcm_token_string_here",
+  "deviceType": "android" 
+}
+```
+*Note: `deviceType` can be 'android', 'ios', or 'web'.*
+
+### E. Settings
+**Endpoint:** `GET /api/v1/notifications/settings`
+**Endpoint:** `PUT /api/v1/notifications/settings`
+
+**Usage:**
+- Allow users to toggle specific notification types (e.g., Prayer Reminders, System Updates).
+
+**Settings Object:**
+```json
+{
+  "prayerReminders": true,
+  "communityNotifications": true,
+  "systemNotifications": true,
+  "pushNotifications": true,
+  "emailNotifications": false
+}
+```
