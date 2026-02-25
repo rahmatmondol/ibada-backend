@@ -1,5 +1,8 @@
 const lmsService = require('../services/lmsService');
 const { ApiError } = require('../utils/apiError');
+const csv = require('csv-parser');
+const { Parser } = require('json2csv');
+const fs = require('fs');
 
 class LMSController {
   // --- Lesson Management ---
@@ -19,6 +22,228 @@ class LMSController {
         message: 'Lessons retrieved successfully',
         data: result,
       });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async bulkValidateLessons(req, res, next) {
+    try {
+      if (!req.file) {
+        throw new ApiError(400, 'CSV file is required');
+      }
+
+      const results = [];
+
+      fs.createReadStream(req.file.path)
+        .pipe(csv())
+        .on('data', (data) => results.push(data))
+        .on('end', async () => {
+          try {
+            const validationResults = await lmsService.validateBulkLessons(results);
+
+            fs.unlinkSync(req.file.path);
+
+            res.json({
+              success: true,
+              message: 'Validation completed',
+              data: validationResults
+            });
+          } catch (error) {
+            if (fs.existsSync(req.file.path)) fs.unlinkSync(req.file.path);
+            next(error);
+          }
+        });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async bulkConfirmImportLessons(req, res, next) {
+    try {
+      const { items } = req.body;
+      if (!Array.isArray(items)) {
+        throw new ApiError(400, 'items array is required');
+      }
+
+      const validationResults = await lmsService.validateBulkLessons(items);
+
+      if (validationResults.invalid.length > 0) {
+        return res.status(400).json({
+          success: false,
+          message: 'Validation failed',
+          data: validationResults
+        });
+      }
+
+      if (validationResults.valid.length === 0) {
+        return res.status(400).json({
+          success: false,
+          message: 'No valid lessons to import',
+          data: validationResults
+        });
+      }
+
+      const bulkResults = await lmsService.bulkCreateLessons(validationResults.valid);
+      return res.json({
+        success: true,
+        message: 'Bulk import completed',
+        data: bulkResults
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async bulkImportLessons(req, res, next) {
+    try {
+      if (!req.file) {
+        throw new ApiError(400, 'CSV file is required');
+      }
+
+      const results = [];
+
+      fs.createReadStream(req.file.path)
+        .pipe(csv())
+        .on('data', (data) => results.push(data))
+        .on('end', async () => {
+          try {
+            const bulkResults = await lmsService.bulkCreateLessons(results);
+
+            fs.unlinkSync(req.file.path);
+
+            res.json({
+              success: true,
+              message: 'Bulk import completed',
+              data: bulkResults
+            });
+          } catch (error) {
+            if (fs.existsSync(req.file.path)) fs.unlinkSync(req.file.path);
+            next(error);
+          }
+        });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async exportLessons(req, res, next) {
+    try {
+      const lessons = await lmsService.getAllLessonsForExport();
+      const maxQuestions = Math.max(1, lessons.reduce((max, lesson) => {
+        const test = lesson.tests?.[0];
+        const count = Array.isArray(test?.questions) ? test.questions.length : 0;
+        return Math.max(max, count);
+      }, 0));
+
+      const fields = [
+        'id',
+        'title',
+        'content',
+        'videoUrl',
+        'order',
+        'isActive',
+        'testTitle',
+        'testPassingScore',
+      ];
+
+      for (let i = 1; i <= maxQuestions; i += 1) {
+        fields.push(`question_${i}`);
+        fields.push(`options_${i}`);
+        fields.push(`correct_${i}`);
+      }
+
+      const rows = lessons.map((lesson) => {
+        const test = lesson.tests?.[0];
+        const row = {
+          id: lesson.id,
+          title: lesson.title,
+          content: lesson.content,
+          videoUrl: lesson.videoUrl || '',
+          order: lesson.order,
+          isActive: lesson.isActive,
+          testTitle: test?.title || '',
+          testPassingScore: test?.passingScore ?? '',
+        };
+
+        const questions = Array.isArray(test?.questions) ? test.questions : [];
+        for (let i = 1; i <= maxQuestions; i += 1) {
+          const question = questions[i - 1];
+          row[`question_${i}`] = question?.question || '';
+          row[`options_${i}`] = Array.isArray(question?.options) ? question.options.join('|') : '';
+          row[`correct_${i}`] = typeof question?.correctAnswer === 'number' ? question.correctAnswer + 1 : '';
+        }
+
+        return row;
+      });
+
+      const json2csvParser = new Parser({ fields });
+      const csvData = json2csvParser.parse(rows);
+
+      res.header('Content-Type', 'text/csv');
+      res.attachment('lms-lessons-export.csv');
+      return res.send(csvData);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async downloadExampleCsv(req, res, next) {
+    try {
+      const fields = [
+        'title',
+        'content',
+        'videoUrl',
+        'order',
+        'isActive',
+        'testTitle',
+        'testPassingScore',
+        'question_1',
+        'options_1',
+        'correct_1',
+        'question_2',
+        'options_2',
+        'correct_2'
+      ];
+      const exampleData = [
+        {
+          title: 'Introduction to Salah',
+          content: 'Learn the steps and meaning of daily prayers.',
+          videoUrl: '',
+          order: 1,
+          isActive: true,
+          testTitle: 'Salah Basics Quiz',
+          testPassingScore: 70,
+          question_1: 'How many obligatory prayers are there in a day?',
+          options_1: '3|5|6|7',
+          correct_1: 1,
+          question_2: 'What is the name of the night prayer?',
+          options_2: 'Fajr|Isha|Maghrib|Asr',
+          correct_2: 1
+        },
+        {
+          title: 'Quran Basics',
+          content: 'Overview of Quran structure and recitation tips.',
+          videoUrl: 'https://example.com/lesson-video',
+          order: 2,
+          isActive: true,
+          testTitle: 'Quran Basics Quiz',
+          testPassingScore: 80,
+          question_1: 'How many surahs are in the Quran?',
+          options_1: '104|114|124|134',
+          correct_1: 1,
+          question_2: '',
+          options_2: '',
+          correct_2: ''
+        }
+      ];
+
+      const json2csvParser = new Parser({ fields });
+      const csvData = json2csvParser.parse(exampleData);
+
+      res.header('Content-Type', 'text/csv');
+      res.attachment('lms-lessons-import-example.csv');
+      return res.send(csvData);
     } catch (error) {
       next(error);
     }
@@ -120,6 +345,34 @@ class LMSController {
       res.status(201).json({
         success: true,
         message: 'Test created successfully',
+        data: test,
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async getTest(req, res, next) {
+    try {
+      const { testId } = req.params;
+      const test = await lmsService.getTestById(testId);
+      res.json({
+        success: true,
+        message: 'Test retrieved successfully',
+        data: test,
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async updateTest(req, res, next) {
+    try {
+      const { testId } = req.params;
+      const test = await lmsService.updateTest(testId, req.body);
+      res.json({
+        success: true,
+        message: 'Test updated successfully',
         data: test,
       });
     } catch (error) {
