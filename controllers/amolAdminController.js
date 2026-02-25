@@ -2,6 +2,10 @@ const { amolAdminSystemPrompt, amolAdminTools } = require('../services/amolAiCon
 const amolAdminService = require('../services/amolAdminService');
 const { ApiError } = require('../utils/apiError');
 const { generateImageUrl } = require('../middleware/upload');
+const csv = require('csv-parser');
+const { Parser } = require('json2csv');
+const fs = require('fs');
+const path = require('path');
 
 class AmolAdminController {
   async getAiContext(req, res, next) {
@@ -13,6 +17,229 @@ class AmolAdminController {
           tools: amolAdminTools
         }
       });
+    } catch (error) { next(error); }
+  }
+
+  async bulkValidateAmols(req, res, next) {
+    try {
+      if (!req.file) {
+        throw new ApiError(400, 'CSV file is required');
+      }
+
+      const results = [];
+
+      fs.createReadStream(req.file.path)
+        .pipe(csv())
+        .on('data', (data) => results.push(data))
+        .on('end', async () => {
+          try {
+            const validationResults = await amolAdminService.validateBulkAmols(results);
+
+            fs.unlinkSync(req.file.path);
+
+            res.json({
+              success: true,
+              message: 'Validation completed',
+              data: validationResults
+            });
+          } catch (error) {
+            if (fs.existsSync(req.file.path)) fs.unlinkSync(req.file.path);
+            next(error);
+          }
+        });
+    } catch (error) { next(error); }
+  }
+
+  async bulkConfirmImportAmols(req, res, next) {
+    try {
+      const { items } = req.body;
+      if (!Array.isArray(items)) {
+        throw new ApiError(400, 'items array is required');
+      }
+
+      const createdBy = req.user.id;
+      const validationResults = await amolAdminService.validateBulkAmols(items);
+
+      if (validationResults.invalid.length > 0) {
+        return res.status(400).json({
+          success: false,
+          message: 'Validation failed',
+          data: validationResults
+        });
+      }
+
+      if (validationResults.valid.length === 0) {
+        return res.status(400).json({
+          success: false,
+          message: 'No valid amols to import',
+          data: validationResults
+        });
+      }
+
+      const bulkResults = await amolAdminService.bulkCreateAmols(validationResults.valid, createdBy);
+      return res.json({
+        success: true,
+        message: 'Bulk import completed',
+        data: bulkResults
+      });
+    } catch (error) { next(error); }
+  }
+
+  /**
+   * Bulk import Amols from CSV
+   */
+  async bulkImportAmols(req, res, next) {
+    try {
+      if (!req.file) {
+        throw new ApiError(400, 'CSV file is required');
+      }
+
+      const results = [];
+      const createdBy = req.user.id;
+
+      fs.createReadStream(req.file.path)
+        .pipe(csv())
+        .on('data', (data) => results.push(data))
+        .on('end', async () => {
+          try {
+            const bulkResults = await amolAdminService.bulkCreateAmols(results, createdBy);
+            
+            // Clean up temporary file
+            fs.unlinkSync(req.file.path);
+
+            res.json({
+              success: true,
+              message: 'Bulk import completed',
+              data: bulkResults
+            });
+          } catch (error) {
+            if (fs.existsSync(req.file.path)) fs.unlinkSync(req.file.path);
+            next(error);
+          }
+        });
+    } catch (error) { next(error); }
+  }
+
+  /**
+   * Export all Amols to CSV
+   */
+  async exportAmols(req, res, next) {
+    try {
+      const amols = await amolAdminService.getAllAmolsForExport();
+      
+      const baseFields = [
+        'title', 'description', 'categoryName', 'subCategoryName',
+        'targetCount', 'rewardPoints', 'amolType',
+        'completionType', 'isActive'
+      ];
+
+      const maxDuaCount = amols.reduce((max, amol) => {
+        const count = Array.isArray(amol.duas) ? amol.duas.length : 0;
+        return Math.max(max, count);
+      }, 0);
+
+      const duaFields = [];
+      for (let i = 1; i <= maxDuaCount; i += 1) {
+        duaFields.push(`label_${i}`, `reference_${i}`, `surahNumber_${i}`, `ayahNumber_${i}`);
+      }
+
+      const fields = [...baseFields, ...duaFields];
+
+      const rows = amols.map((amol) => {
+        const row = {
+          title: amol.title,
+          description: amol.description,
+          categoryName: amol.categoryName,
+          subCategoryName: amol.subCategoryName,
+          targetCount: amol.targetCount,
+          rewardPoints: amol.rewardPoints,
+          amolType: amol.amolType,
+          completionType: amol.completionType,
+          isActive: amol.isActive
+        };
+
+        if (Array.isArray(amol.duas)) {
+          amol.duas.forEach((dua, index) => {
+            const suffix = index + 1;
+            row[`label_${suffix}`] = dua.label || '';
+            row[`reference_${suffix}`] = dua.reference || '';
+            row[`surahNumber_${suffix}`] = dua.surahNumber ?? '';
+            row[`ayahNumber_${suffix}`] = dua.ayahNumber ?? '';
+          });
+        }
+
+        return row;
+      });
+
+      const json2csvParser = new Parser({ fields });
+      const csv = json2csvParser.parse(rows);
+
+      res.header('Content-Type', 'text/csv');
+      res.attachment('amols-export.csv');
+      return res.send(csv);
+    } catch (error) { next(error); }
+  }
+
+  /**
+   * Download example CSV for Amol import
+   */
+  async downloadExampleCsv(req, res, next) {
+    try {
+      const fields = [
+        'title', 'description', 'categoryName', 'subCategoryName',
+        'targetCount', 'rewardPoints', 'amolType',
+        'completionType', 'isActive',
+        'label_1', 'reference_1', 'surahNumber_1', 'ayahNumber_1',
+        'label_2', 'reference_2', 'surahNumber_2', 'ayahNumber_2'
+      ];
+      
+      const exampleData = [
+        {
+          title: 'Daily Dhikr',
+          description: 'Recite SubhanAllah 33 times',
+          categoryName: 'Dhikr',
+          subCategoryName: 'General',
+          targetCount: 33,
+          rewardPoints: 10,
+          amolType: 'daily',
+          completionType: 'daily_reset',
+          isActive: true,
+          label_1: '',
+          reference_1: '',
+          surahNumber_1: '',
+          ayahNumber_1: '',
+          label_2: '',
+          reference_2: '',
+          surahNumber_2: '',
+          ayahNumber_2: ''
+        },
+        {
+          title: 'Morning Dua',
+          description: 'Essential morning duas',
+          categoryName: 'Dua',
+          subCategoryName: 'Morning',
+          targetCount: 1,
+          rewardPoints: 20,
+          amolType: 'duas',
+          completionType: 'daily_reset',
+          isActive: true,
+          label_1: 'Ayatul Kursi',
+          reference_1: 'Al-Baqarah 2:255',
+          surahNumber_1: 2,
+          ayahNumber_1: 255,
+          label_2: 'Surah Al-Ikhlas',
+          reference_2: 'Al-Ikhlas',
+          surahNumber_2: 112,
+          ayahNumber_2: 1
+        }
+      ];
+
+      const json2csvParser = new Parser({ fields });
+      const csv = json2csvParser.parse(exampleData);
+
+      res.header('Content-Type', 'text/csv');
+      res.attachment('amol-import-example.csv');
+      return res.send(csv);
     } catch (error) { next(error); }
   }
 

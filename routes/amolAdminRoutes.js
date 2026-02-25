@@ -2,7 +2,7 @@ const express = require('express');
 const rateLimit = require('express-rate-limit');
 const amolAdminController = require('../controllers/amolAdminController');
 const { authenticateToken, requireAdmin } = require('../middleware/auth');
-const { uploadAmolImage, uploadAyahAudio, handleUploadError } = require('../middleware/upload');
+const { uploadAmolImage, uploadAyahAudio, uploadCsv, handleUploadError } = require('../middleware/upload');
 const { validateAmol, validateAmolCategory, validateJuzSelection, validateSurahImport, validateJuzImport, validateEditionId, validateSurahMetadata, validateJuzMetadata, validateAyahMetadata } = require('../middleware/validation');
 const { asyncHandler } = require('../middleware/errorHandler');
 
@@ -58,6 +58,45 @@ router.get('/amols',
   requireAdmin,
   adminRateLimit,
   asyncHandler(amolAdminController.getAmols)
+);
+
+router.post('/amols/bulk-import/validate',
+  authenticateToken,
+  requireAdmin,
+  uploadCsv,
+  handleUploadError,
+  adminRateLimit,
+  asyncHandler(amolAdminController.bulkValidateAmols)
+);
+
+router.post('/amols/bulk-import/confirm',
+  authenticateToken,
+  requireAdmin,
+  adminRateLimit,
+  asyncHandler(amolAdminController.bulkConfirmImportAmols)
+);
+
+router.post('/amols/bulk-import',
+  authenticateToken,
+  requireAdmin,
+  uploadCsv,
+  handleUploadError,
+  adminRateLimit,
+  asyncHandler(amolAdminController.bulkImportAmols)
+);
+
+router.get('/amols/export',
+  authenticateToken,
+  requireAdmin,
+  adminRateLimit,
+  asyncHandler(amolAdminController.exportAmols)
+);
+
+router.get('/amols/example-csv',
+  authenticateToken,
+  requireAdmin,
+  adminRateLimit,
+  asyncHandler(amolAdminController.downloadExampleCsv)
 );
 
 router.get('/amols/:id',
@@ -328,4 +367,5 @@ router.get('/quran/editions/format/:format',
   asyncHandler(amolAdminController.listEditionsByFormat)
 );
 
+// CSV operations
 module.exports = router;

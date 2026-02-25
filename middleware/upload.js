@@ -279,6 +279,26 @@ const deleteVideoFile = (videoUrl) => {
   }
 };
 
+// Middleware for CSV file upload
+const uploadCsv = multer({
+  storage: storage,
+  fileFilter: (req, file, cb) => {
+    const extension = path.extname(file.originalname).toLowerCase();
+    const allowedExtensions = ['.csv'];
+    const allowedMimes = ['text/csv', 'application/csv', 'application/vnd.ms-excel'];
+    
+    if (allowedExtensions.includes(extension) || allowedMimes.includes(file.mimetype)) {
+      cb(null, true);
+    } else {
+      cb(new ApiError(400, 'Only CSV files are allowed'), false);
+    }
+  },
+  limits: {
+    fileSize: 10 * 1024 * 1024, // 10MB limit for CSV
+    files: 1
+  }
+}).single('file');
+
 module.exports = {
   upload,
   uploadProfilePicture,
@@ -288,6 +308,7 @@ module.exports = {
   uploadMasjidCover,
   uploadAyahAudio,
   uploadYwtlVideo,
+  uploadCsv,
   uploadSingle,
   handleUploadError,
   cleanupOldProfilePicture,

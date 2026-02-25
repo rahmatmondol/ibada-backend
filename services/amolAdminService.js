@@ -188,6 +188,298 @@ class AmolAdminService {
       throw new ApiError(500, 'Failed to delete Surah', ErrorCodes.DATABASE_ERROR);
     }
   }
+
+  /**
+   * Bulk create Amols from CSV data
+   */
+  async bulkCreateAmols(amolsData, createdBy) {
+    try {
+      return await prisma.$transaction(async (tx) => {
+        const results = [];
+        for (const data of amolsData) {
+          // Validate category
+          let categoryId = data.categoryId;
+          if (!categoryId && data.categoryName) {
+            const category = await tx.amolCategory.findUnique({
+              where: { name: data.categoryName }
+            });
+            if (category) categoryId = category.id;
+          }
+
+          if (!categoryId) {
+            results.push({ title: data.title, status: 'failed', error: 'Category not found' });
+            continue;
+          }
+
+          const amolType = data.amolType || 'one_time';
+
+          const duaFieldPattern = /^(label|reference|surahNumber|ayahNumber)_(\d+)$/i;
+          const duaBuckets = new Map();
+          for (const [key, value] of Object.entries(data)) {
+            const match = key.match(duaFieldPattern);
+            if (!match) continue;
+            const field = match[1];
+            const index = parseInt(match[2], 10);
+            if (!index || Number.isNaN(index)) continue;
+            if (!duaBuckets.has(index)) {
+              duaBuckets.set(index, {});
+            }
+            duaBuckets.get(index)[field] = value;
+          }
+
+          const parseNumberField = (value, fieldName) => {
+            if (value === undefined || value === '') return null;
+            const parsed = parseInt(value, 10);
+            if (Number.isNaN(parsed)) {
+              throw new Error(`${fieldName} must be a number`);
+            }
+            return parsed;
+          };
+
+          let mappedDuas = null;
+          if (duaBuckets.size > 0) {
+            try {
+              mappedDuas = Array.from(duaBuckets.entries())
+                .sort((a, b) => a[0] - b[0])
+                .map(([index, dua]) => {
+                  const label = dua.label ? String(dua.label).trim() : '';
+                  const hasAnyValue = Object.values(dua).some(value => value !== undefined && String(value).trim() !== '');
+                  if (hasAnyValue && !label) {
+                    throw new Error(`label_${index} is required`);
+                  }
+                  if (!label) {
+                    return null;
+                  }
+                  return {
+                    orderIndex: index - 1,
+                    label,
+                    text: label,
+                    reference: dua.reference ? String(dua.reference).trim() : null,
+                    surahNumber: parseNumberField(dua.surahNumber, `surahNumber_${index}`),
+                    ayahNumber: parseNumberField(dua.ayahNumber, `ayahNumber_${index}`)
+                  };
+                })
+                .filter(Boolean);
+            } catch (error) {
+              results.push({ title: data.title, status: 'failed', error: error.message });
+              continue;
+            }
+          }
+
+          if (String(amolType).toLowerCase() === 'dua') {
+            const label1 = data.label_1 ? String(data.label_1).trim() : '';
+            if (!label1) {
+              results.push({ title: data.title, status: 'failed', error: 'label_1 is required for amolType=dua' });
+              continue;
+            }
+          }
+
+          // Validate subcategory
+          let subCategoryId = data.subCategoryId;
+          if (!subCategoryId && data.subCategoryName) {
+            const subCategory = await tx.amolSubCategory.findFirst({
+              where: { 
+                name: data.subCategoryName,
+                categoryId: categoryId
+              }
+            });
+            if (subCategory) subCategoryId = subCategory.id;
+          }
+
+          const amolData = {
+            title: data.title,
+            description: data.description,
+            categoryId: categoryId,
+            subCategoryId: subCategoryId,
+            targetCount: parseInt(data.targetCount || 0),
+            targetUnit: data.targetUnit || 'count',
+            rewardPoints: parseInt(data.rewardPoints || 0),
+            amolType: amolType,
+            completionType: data.completionType || 'incremental',
+            isActive: data.isActive !== undefined ? (String(data.isActive).toLowerCase() === 'true') : true,
+            canGroup: data.canGroup !== undefined ? (String(data.canGroup).toLowerCase() === 'true') : false,
+            createdBy: createdBy,
+            amolData: data.amolData ? (typeof data.amolData === 'string' ? data.amolData : JSON.stringify(data.amolData)) : null
+          };
+
+          if (mappedDuas && mappedDuas.length > 0) {
+            amolData.duas = { create: mappedDuas };
+          }
+
+          const amol = await tx.amol.create({ data: amolData });
+          results.push({ title: amol.title, id: amol.id, status: 'success' });
+        }
+        return results;
+      });
+    } catch (error) {
+      console.error('Bulk Create Amols Error:', error);
+      throw new ApiError(500, `Failed to bulk create Amols: ${error.message}`, ErrorCodes.DATABASE_ERROR);
+    }
+  }
+
+  async validateBulkAmols(amolsData) {
+    try {
+      const valid = [];
+      const invalid = [];
+
+      for (const data of amolsData) {
+        const errors = [];
+        const normalized = { ...data };
+
+        if (!data.title || String(data.title).trim() === '') {
+          errors.push('Title is required');
+        }
+
+        let categoryId = data.categoryId;
+        if (!categoryId && data.categoryName) {
+          const category = await prisma.amolCategory.findUnique({
+            where: { name: data.categoryName }
+          });
+          if (category) categoryId = category.id;
+        }
+        if (!categoryId) {
+          errors.push('Category not found');
+        } else {
+          normalized.categoryId = categoryId;
+        }
+
+        if (data.subCategoryName) {
+          if (!categoryId) {
+            errors.push('Subcategory requires valid category');
+          } else {
+            const subCategory = await prisma.amolSubCategory.findFirst({
+              where: { name: data.subCategoryName, categoryId }
+            });
+            if (!subCategory) {
+              errors.push('Subcategory not found');
+            } else {
+              normalized.subCategoryId = subCategory.id;
+            }
+          }
+        }
+
+        const parseIntField = (value, fieldName) => {
+          if (value === undefined || value === '') return 0;
+          const parsed = parseInt(value, 10);
+          if (Number.isNaN(parsed)) {
+            errors.push(`${fieldName} must be a number`);
+            return 0;
+          }
+          return parsed;
+        };
+
+        normalized.targetCount = parseIntField(data.targetCount, 'targetCount');
+        normalized.rewardPoints = parseIntField(data.rewardPoints, 'rewardPoints');
+
+        const amolType = data.amolType || 'one_time';
+        normalized.amolType = amolType;
+
+        const duaFieldPattern = /^(label|reference|surahNumber|ayahNumber)_(\d+)$/i;
+        const duaBuckets = new Map();
+        for (const [key, value] of Object.entries(data)) {
+          const match = key.match(duaFieldPattern);
+          if (!match) continue;
+          const field = match[1];
+          const index = parseInt(match[2], 10);
+          if (!index || Number.isNaN(index)) continue;
+          if (!duaBuckets.has(index)) {
+            duaBuckets.set(index, {});
+          }
+          duaBuckets.get(index)[field] = value;
+        }
+
+        const parseNumberField = (value, fieldName) => {
+          if (value === undefined || value === '') return null;
+          const parsed = parseInt(value, 10);
+          if (Number.isNaN(parsed)) {
+            errors.push(`${fieldName} must be a number`);
+            return null;
+          }
+          return parsed;
+        };
+
+        const mappedDuas = [];
+        if (duaBuckets.size > 0) {
+          Array.from(duaBuckets.entries())
+            .sort((a, b) => a[0] - b[0])
+            .forEach(([index, dua]) => {
+              const label = dua.label ? String(dua.label).trim() : '';
+              const hasAnyValue = Object.values(dua).some(value => value !== undefined && String(value).trim() !== '');
+              if (hasAnyValue && !label) {
+                errors.push(`label_${index} is required`);
+                return;
+              }
+              if (!label) return;
+              mappedDuas.push({
+                orderIndex: index - 1,
+                label,
+                text: label,
+                reference: dua.reference ? String(dua.reference).trim() : null,
+                surahNumber: parseNumberField(dua.surahNumber, `surahNumber_${index}`),
+                ayahNumber: parseNumberField(dua.ayahNumber, `ayahNumber_${index}`)
+              });
+            });
+        }
+
+        if (String(amolType).toLowerCase() === 'dua') {
+          const label1 = data.label_1 ? String(data.label_1).trim() : '';
+          if (!label1) {
+            errors.push('label_1 is required for amolType=dua');
+          }
+        }
+
+        if (errors.length > 0) {
+          invalid.push({ row: data, errors });
+        } else {
+          valid.push(normalized);
+        }
+      }
+
+      return { valid, invalid };
+    } catch (error) {
+      throw new ApiError(500, `Failed to validate Amols: ${error.message}`, ErrorCodes.DATABASE_ERROR);
+    }
+  }
+
+  /**
+   * Get all Amols for export
+   */
+  async getAllAmolsForExport() {
+    try {
+      const amols = await prisma.amol.findMany({
+        include: {
+          category: { select: { name: true } },
+          subCategory: { select: { name: true } },
+          duas: {
+            orderBy: { orderIndex: 'asc' },
+            select: {
+              label: true,
+              reference: true,
+              surahNumber: true,
+              ayahNumber: true
+            }
+          }
+        },
+        orderBy: { createdAt: 'desc' }
+      });
+
+      return amols.map(amol => ({
+        id: amol.id,
+        title: amol.title,
+        description: amol.description || '',
+        categoryName: amol.category?.name || '',
+        subCategoryName: amol.subCategory?.name || '',
+        targetCount: amol.targetCount,
+        rewardPoints: amol.rewardPoints,
+        amolType: amol.amolType,
+        completionType: amol.completionType,
+        isActive: amol.isActive,
+        duas: amol.duas || []
+      }));
+    } catch (error) {
+      throw new ApiError(500, 'Failed to fetch Amols for export', ErrorCodes.DATABASE_ERROR);
+    }
+  }
 }
 
 module.exports = new AmolAdminService();

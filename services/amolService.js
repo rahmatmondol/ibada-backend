@@ -715,8 +715,8 @@ class AmolService {
               duaCreateInput = duasData.map((d, index) => ({
                   orderIndex: d.orderIndex || index,
                   label: d.label,
-                  text: d.text,
-                  translation: d.translation,
+                  text: d.text ?? '',
+                  translation: d.translation ?? '',
                   reference: d.reference,
                   quranAyahId: d.quranAyahId,
                   surahNumber: d.surahNumber,
@@ -834,8 +834,8 @@ class AmolService {
                   create: duasData.map((d, index) => ({
                       orderIndex: d.orderIndex || index,
                       label: d.label,
-                      text: d.text,
-                      translation: d.translation,
+                      text: d.text ?? '',
+                      translation: d.translation ?? '',
                       reference: d.reference,
                       quranAyahId: d.quranAyahId,
                       surahNumber: d.surahNumber,
