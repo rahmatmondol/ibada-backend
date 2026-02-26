@@ -1389,3 +1389,20 @@ model UserTask {
 
   @@map("lms_user_tasks")
 }
+
+model DailyQuote {
+  id        String   @id @default(cuid())
+  dateKey   String   @map("date_key")
+  timeBucket String  @map("time_bucket")
+  language  String   @default("en")
+  quote     String
+  reference String
+  occasion  String?
+  hijriDate String?  @map("hijri_date")
+  aiModel   String?  @map("ai_model")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@unique([dateKey, timeBucket, language])
+  @@map("daily_quotes")
+}

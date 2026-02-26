@@ -202,6 +202,13 @@ const suggestionQueryValidation = [
     .withMessage('Language must be either en or ar')
 ];
 
+const dailyQuoteQueryValidation = [
+  query('language')
+    .optional()
+    .isIn(['en', 'ar'])
+    .withMessage('Language must be either en or ar')
+];
+
 // Apply authentication to all routes
 router.use(authenticateToken);
 
@@ -290,6 +297,13 @@ router.get(
   suggestionQueryValidation,
   validateRequest,
   aiChatController.getSuggestions
+);
+
+router.get(
+  '/daily-quote',
+  dailyQuoteQueryValidation,
+  validateRequest,
+  aiChatController.getDailyQuote
 );
 
 router.get(

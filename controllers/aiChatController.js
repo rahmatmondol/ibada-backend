@@ -619,6 +619,79 @@ class AIChatController {
     }
   }
 
+  async getDailyQuote(req, res, next) {
+    try {
+      const language = req.query.language || 'en';
+      const userId = req.user.id;
+      const user = await prisma.user.findUnique({
+        where: { id: userId },
+        select: { timezone: true }
+      });
+      const timeZone = user?.timezone || 'UTC';
+      const dateParts = aiChatService.getDateTimeParts(new Date(), timeZone);
+      const timeBucket = aiChatService.getTimeBucket(dateParts.hour);
+      const hijriDate = aiChatService.getHijriDate(dateParts);
+      const occasion = aiChatService.getIslamicOccasion(hijriDate);
+
+      const existingQuote = await prisma.dailyQuote.findFirst({
+        where: {
+          dateKey: dateParts.dateKey,
+          timeBucket,
+          language
+        }
+      });
+
+      if (existingQuote) {
+        return res.json({
+          success: true,
+          data: {
+            quote: existingQuote.quote,
+            reference: existingQuote.reference,
+            occasion: existingQuote.occasion || '',
+            hijriDate: existingQuote.hijriDate || '',
+            dateKey: existingQuote.dateKey,
+            timeBucket,
+            timeZone
+          }
+        });
+      }
+
+      const generated = await aiChatService.generateDailyQuote({
+        date: new Date(),
+        timeZone,
+        language
+      });
+
+      const savedQuote = await prisma.dailyQuote.create({
+        data: {
+          dateKey: generated.dateKey,
+          timeBucket: generated.timeBucket,
+          language,
+          quote: generated.quote,
+          reference: generated.reference,
+          occasion: generated.occasion || (occasion ? occasion.name : null),
+          hijriDate: generated.hijriDate,
+          aiModel: generated.aiModel
+        }
+      });
+
+      res.json({
+        success: true,
+        data: {
+          quote: savedQuote.quote,
+          reference: savedQuote.reference,
+          occasion: savedQuote.occasion || '',
+          hijriDate: savedQuote.hijriDate || '',
+          dateKey: savedQuote.dateKey,
+          timeBucket: savedQuote.timeBucket,
+          timeZone
+        }
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
   /**
    * Get conversation analytics
    */

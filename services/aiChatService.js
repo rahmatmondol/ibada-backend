@@ -274,6 +274,196 @@ RESPONSE FORMAT:
         return langSuggestions[category] || langSuggestions.GENERAL;
     }
 
+    resolveTimeZone(timeZone) {
+        try {
+            Intl.DateTimeFormat('en-US', { timeZone }).format(new Date());
+            return timeZone;
+        } catch (error) {
+            return 'UTC';
+        }
+    }
+
+    getDateTimeParts(date = new Date(), timeZone = 'UTC') {
+        const resolvedTimeZone = this.resolveTimeZone(timeZone);
+        const formatter = new Intl.DateTimeFormat('en-CA', {
+            timeZone: resolvedTimeZone,
+            year: 'numeric',
+            month: '2-digit',
+            day: '2-digit',
+            hour: '2-digit',
+            minute: '2-digit',
+            hour12: false
+        });
+        const parts = formatter.formatToParts(date);
+        const getPart = (type) => parts.find((part) => part.type === type)?.value;
+        const year = parseInt(getPart('year'), 10);
+        const month = parseInt(getPart('month'), 10);
+        const day = parseInt(getPart('day'), 10);
+        const hour = parseInt(getPart('hour'), 10);
+        const minute = parseInt(getPart('minute'), 10);
+        const dateKey = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+
+        return { year, month, day, hour, minute, dateKey, timeZone: resolvedTimeZone };
+    }
+
+    getTimeBucket(hour) {
+        if (hour >= 5 && hour < 12) return 'MORNING';
+        if (hour >= 12 && hour < 17) return 'AFTERNOON';
+        if (hour >= 17 && hour < 21) return 'EVENING';
+        return 'NIGHT';
+    }
+
+    getHijriDate({ year, month, day }) {
+        let y = year;
+        let m = month;
+        let d = day;
+        if (m <= 2) {
+            y -= 1;
+            m += 12;
+        }
+        const a = Math.floor(y / 100);
+        const b = 2 - a + Math.floor(a / 4);
+        const jd = Math.floor(365.25 * (y + 4716)) + Math.floor(30.6001 * (m + 1)) + d + b - 1524;
+        const l = jd - 1948440 + 10632;
+        const n = Math.floor((l - 1) / 10631);
+        const l2 = l - 10631 * n + 354;
+        const j = Math.floor((10985 - l2) / 5316) * Math.floor((50 * l2) / 17719) + Math.floor(l2 / 5670) * Math.floor((43 * l2) / 15238);
+        const l3 = l2 - Math.floor((30 - j) / 15) * Math.floor((17719 * j) / 50) - Math.floor(j / 16) * Math.floor((15238 * j) / 43) + 29;
+        const islamicMonth = Math.floor((24 * l3) / 709);
+        const islamicDay = l3 - Math.floor((709 * islamicMonth) / 24);
+        const islamicYear = 30 * n + j - 30;
+        const monthNames = [
+            'Muharram',
+            'Safar',
+            'Rabi al-Awwal',
+            'Rabi al-Thani',
+            'Jumada al-Awwal',
+            'Jumada al-Thani',
+            'Rajab',
+            "Sha'ban",
+            'Ramadan',
+            'Shawwal',
+            "Dhu al-Qi'dah",
+            'Dhu al-Hijjah'
+        ];
+
+        return {
+            year: islamicYear,
+            month: islamicMonth,
+            day: islamicDay,
+            monthName: monthNames[islamicMonth - 1] || ''
+        };
+    }
+
+    getIslamicOccasion(hijriDate) {
+        const { month, day } = hijriDate;
+        if (month === 9) return { name: 'Ramadan', type: 'MONTH' };
+        if (month === 10 && day === 1) return { name: 'Eid al-Fitr', type: 'DAY' };
+        if (month === 12 && day === 9) return { name: 'Day of Arafah', type: 'DAY' };
+        if (month === 12 && day === 10) return { name: 'Eid al-Adha', type: 'DAY' };
+        if (month === 1 && day === 1) return { name: 'Islamic New Year', type: 'DAY' };
+        if (month === 1 && day === 10) return { name: 'Ashura', type: 'DAY' };
+        return null;
+    }
+
+    buildDailyQuotePrompt({ dateKey, timeBucket, hijriDate, occasion, language, hour, strictReference }) {
+        const occasionLine = occasion ? `Special occasion: ${occasion.name}.` : 'No specific special occasion detected.';
+        const timeLine = `Time of day: ${timeBucket.toLowerCase()} (${String(hour).padStart(2, '0')}:00).`;
+        const hijriLine = `Hijri date: ${hijriDate.day} ${hijriDate.monthName} ${hijriDate.year} AH.`;
+        const baseRules = language === 'ar'
+            ? 'اكتب اقتباساً إسلامياً قصيراً جداً وواضحاً ومختصراً. يجب أن يكون الاقتباس أقل من 120 حرفاً ولا يتضمن مرجع الآية داخل الاقتباس.'
+            : 'Write a very short, clear Islamic quote. Keep it under 120 characters and do not include the Quran reference inside the quote.';
+        const referenceRule = strictReference
+            ? 'The reference must be a valid Quran verse in the format "Quran X:Y".'
+            : 'Include a Quran verse reference in the format "Quran X:Y".';
+
+        return [
+            baseRules,
+            referenceRule,
+            occasionLine,
+            timeLine,
+            hijriLine,
+            'Return JSON only with keys: quote, reference, occasion.',
+            'If no occasion, set occasion to empty string.'
+        ].join('\n');
+    }
+
+    sanitizeDailyQuote(quote, language = 'en') {
+        if (!quote) return '';
+        const withoutRef = quote
+            .replace(/\(?(?:Quran|القرآن)\s*\d+\s*:\s*\d+\)?/gi, '')
+            .replace(/\(?(?:سورة|Surah)\s*[^\d]{0,40}\d+\s*:\s*\d+\)?/gi, '')
+            .replace(/\s{2,}/g, ' ')
+            .replace(/[-–—:]\s*$/, '')
+            .trim();
+        const maxLength = language === 'ar' ? 140 : 120;
+        return withoutRef.length > maxLength ? withoutRef.slice(0, maxLength).trim() : withoutRef;
+    }
+
+    parseDailyQuoteResponse(text) {
+        const jsonMatch = text.match(/\{[\s\S]*\}/);
+        if (jsonMatch) {
+            try {
+                const parsed = JSON.parse(jsonMatch[0]);
+                return {
+                    quote: typeof parsed.quote === 'string' ? parsed.quote.trim() : '',
+                    reference: typeof parsed.reference === 'string' ? parsed.reference.trim() : '',
+                    occasion: typeof parsed.occasion === 'string' ? parsed.occasion.trim() : ''
+                };
+            } catch (error) {
+                return { quote: '', reference: '', occasion: '' };
+            }
+        }
+        return { quote: '', reference: '', occasion: '' };
+    }
+
+    async generateDailyQuote({ date = new Date(), timeZone = 'UTC', language = 'en' }) {
+        const dateParts = this.getDateTimeParts(date, timeZone);
+        const hijriDate = this.getHijriDate(dateParts);
+        const timeBucket = this.getTimeBucket(dateParts.hour);
+        const occasion = this.getIslamicOccasion(hijriDate);
+        const prompt = this.buildDailyQuotePrompt({
+            dateKey: dateParts.dateKey,
+            timeBucket,
+            hijriDate,
+            occasion,
+            language,
+            hour: dateParts.hour,
+            strictReference: false
+        });
+
+        const result = await this.model.generateContent(prompt);
+        const response = await result.response;
+        const text = response.text();
+        let parsed = this.parseDailyQuoteResponse(text);
+
+        if (!parsed.quote || !parsed.reference) {
+            const retryPrompt = this.buildDailyQuotePrompt({
+                dateKey: dateParts.dateKey,
+                timeBucket,
+                hijriDate,
+                occasion,
+                language,
+                hour: dateParts.hour,
+                strictReference: true
+            });
+            const retryResult = await this.model.generateContent(retryPrompt);
+            const retryResponse = await retryResult.response;
+            parsed = this.parseDailyQuoteResponse(retryResponse.text());
+        }
+
+        const cleanedQuote = this.sanitizeDailyQuote(parsed.quote, language);
+        return {
+            quote: cleanedQuote,
+            reference: parsed.reference,
+            occasion: parsed.occasion || (occasion ? occasion.name : ''),
+            hijriDate: `${hijriDate.day} ${hijriDate.monthName} ${hijriDate.year} AH`,
+            timeBucket,
+            dateKey: dateParts.dateKey,
+            aiModel: 'gemini-2.0-flash'
+        };
+    }
+
     /**
      * Filter and moderate AI response content
      */
