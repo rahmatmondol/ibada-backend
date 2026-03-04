@@ -126,9 +126,10 @@ class MasjidService {
                 }
             }
           },
-          orderBy: {
-            createdAt: 'desc'
-          },
+          orderBy: [
+            { isPinned: 'desc' },
+            { createdAt: 'desc' }
+          ],
           skip: (page - 1) * limit,
           take: limit
         }),
@@ -182,7 +183,7 @@ class MasjidService {
   /**
    * Create a new masjid post
    */
-  async createPost(userId, { masjidId, title, content, postType, mediaUrls, tags, isPublic, eventData, campaignData, iftarData }) {
+  async createPost(userId, { masjidId, title, content, postType, mediaUrls, tags, isPublic, isPinned, eventData, campaignData, iftarData }) {
     try {
       // Verify masjid exists
       if (masjidId) {
@@ -202,10 +203,16 @@ class MasjidService {
       }
 
       const role = membership.role; // MEMBER, ADMIN, MODERATOR
+      const isAdmin = ['ADMIN', 'MODERATOR'].includes(role);
 
       // Permission Checks
       if (postType === 'EVENT' && role === 'MEMBER') {
           throw new ApiError(403, 'Members cannot create events');
+      }
+
+      // If pinning, ensure user is admin/moderator
+      if (isPinned && !isAdmin) {
+         isPinned = false; 
       }
 
       // Determine Status
@@ -259,36 +266,77 @@ class MasjidService {
       }
 
       const post = await prisma.masjidPost.create({
-        data: {
-          userId,
-          masjidId,
-          title,
-          content,
-          postType,
-          mediaUrls: mediaUrls ? JSON.stringify(mediaUrls) : null,
-          tags: tags ? JSON.stringify(tags) : null,
-          isPublic: isPublic !== undefined ? isPublic : true,
-          status,
-          event: eventCreate,
-          campaign: campaignCreate,
-          iftarSchedule: iftarCreate
-        },
-        include: {
-            user: {
-                select: { id: true, firstName: true, lastName: true, profilePicture: true }
-            },
-            event: true,
-            campaign: true,
-            iftarSchedule: true
-        }
-      });
-      
-      return post;
-    } catch (error) {
-      console.error('[ERROR] Create masjid post failed:', error);
-      throw error;
-    }
-  }
+           data: {
+               masjidId,
+               userId,
+               title,
+               content,
+               postType,
+               mediaUrls: mediaUrls ? JSON.stringify(mediaUrls) : null,
+               tags: tags ? JSON.stringify(tags) : null,
+               isPublic: isPublic !== undefined ? isPublic : true,
+               isPinned: isPinned || false,
+               status,
+               event: eventCreate,
+               campaign: campaignCreate,
+               iftarSchedule: iftarCreate
+           },
+           include: {
+               user: {
+                   select: {
+                       id: true,
+                       firstName: true,
+                       lastName: true,
+                       profilePicture: true
+                   }
+               },
+                event: true,
+                campaign: true,
+                iftarSchedule: true
+           }
+       });
+
+       // NOTIFICATION LOGIC
+       try {
+           const notificationService = require('./notificationService');
+           
+           if (status === 'PENDING') {
+               // 1. Notify Admins/Moderators about new pending post
+               const admins = await prisma.masjidMember.findMany({
+                   where: {
+                       masjidId,
+                       role: { in: ['ADMIN', 'MODERATOR'] }
+                   },
+                   select: { userId: true }
+               });
+
+               for (const admin of admins) {
+                   // Don't notify the user if they are also an admin (unlikely for PENDING but good practice)
+                   if (admin.userId !== userId) {
+                       await notificationService.createNotification(admin.userId, {
+                           title: 'New Pending Post',
+                           message: 'A member has created a new post requiring approval.',
+                           notificationType: 'POST_APPROVAL_NEEDED',
+                           data: { postId: post.id, masjidId }
+                       });
+                   }
+               }
+           } else {
+               // 2. If published immediately (by admin), notify members?
+               // Usually too noisy to notify ALL members for every post, but maybe for Events/Announcements?
+               // Let's keep it simple for now as per requirement: "when member try to post then should be notified the admin"
+           }
+       } catch (notifError) {
+           console.error('[WARN] Failed to send post creation notifications:', notifError);
+           // Don't fail the request
+       }
+
+       return post;
+     } catch (error) {
+       console.error('Create masjid post service error:', error);
+       throw error;
+     }
+   }
 
   /**
    * Get details of a single post
@@ -559,10 +607,219 @@ class MasjidService {
           throw new ApiError(403, 'Unauthorized. Only Admins and Moderators can approve posts.');
       }
 
-      return prisma.masjidPost.update({
+      const updatedPost = await prisma.masjidPost.update({
           where: { id: postId },
           data: { status }
       });
+
+      // NOTIFICATION LOGIC
+      try {
+          const notificationService = require('./notificationService');
+          if (status === 'PUBLISHED' && post.userId !== currentUserId) {
+              await notificationService.createNotification(post.userId, {
+                  title: 'Post Approved',
+                  message: 'Your post has been approved and published.',
+                  notificationType: 'POST_APPROVED',
+                  data: { postId: post.id, masjidId: post.masjidId }
+              });
+          } else if (status === 'ARCHIVED' && post.userId !== currentUserId) {
+               await notificationService.createNotification(post.userId, {
+                  title: 'Post Rejected/Archived',
+                  message: 'Your post has been rejected or archived by an admin.',
+                  notificationType: 'POST_REJECTED',
+                  data: { postId: post.id, masjidId: post.masjidId }
+              });
+          }
+      } catch (notifError) {
+          console.error('[WARN] Failed to send post approval notification:', notifError);
+      }
+
+      return updatedPost;
+  }
+
+  /**
+   * Delete a Post
+   */
+  async deletePost(postId, userId) {
+      const post = await prisma.masjidPost.findUnique({
+          where: { id: postId },
+          include: { masjid: true }
+      });
+
+      if (!post) {
+          throw new ApiError(404, 'Post not found');
+      }
+
+      // Check permission: Either the post author OR an admin/moderator of the masjid
+      const isAuthor = post.userId === userId;
+      let isAdmin = false;
+
+      if (!isAuthor) {
+          const membership = await prisma.masjidMember.findUnique({
+              where: { masjidId_userId: { masjidId: post.masjidId, userId } }
+          });
+          if (membership && ['ADMIN', 'MODERATOR'].includes(membership.role)) {
+              isAdmin = true;
+          }
+      }
+
+      if (!isAuthor && !isAdmin) {
+          throw new ApiError(403, 'Unauthorized to delete this post');
+      }
+
+      return prisma.masjidPost.delete({
+          where: { id: postId }
+      });
+  }
+
+  /**
+   * Update a Post
+   */
+  async updatePost(postId, userId, updateData) {
+      const post = await prisma.masjidPost.findUnique({
+          where: { id: postId }
+      });
+
+      if (!post) {
+          throw new ApiError(404, 'Post not found');
+      }
+
+      // Check permission
+      let canUpdate = false;
+      let isAdmin = false;
+
+      // Author can update
+      if (post.userId === userId) {
+          canUpdate = true;
+      }
+
+      // Admin can update certain fields (like pinned status)
+      if (!canUpdate) {
+        const membership = await prisma.masjidMember.findUnique({
+            where: { masjidId_userId: { masjidId: post.masjidId, userId } }
+        });
+        if (membership && ['ADMIN', 'MODERATOR'].includes(membership.role)) {
+            isAdmin = true;
+            canUpdate = true; // Admins can update any post? Or just pin?
+        }
+      }
+
+      if (!canUpdate) {
+          throw new ApiError(403, 'Unauthorized to update this post');
+      }
+
+      const data = { ...updateData };
+
+      // Handle restricted fields
+      // If user is NOT admin, they cannot change isPinned status
+      if (data.isPinned !== undefined && !isAdmin) {
+          // If user is author but not admin, check if they are trying to pin
+          // We need to check admin status again if not checked above
+          if (post.userId === userId && !isAdmin) {
+              const membership = await prisma.masjidMember.findUnique({
+                where: { masjidId_userId: { masjidId: post.masjidId, userId } }
+              });
+              const isUserAdmin = membership && ['ADMIN', 'MODERATOR'].includes(membership.role);
+              if (!isUserAdmin) {
+                 delete data.isPinned; // Silently ignore pin attempt by non-admin
+              }
+          }
+      }
+
+      // Handle related data updates
+      const { eventData, campaignData, iftarData, ...basePostData } = data;
+      const postData = { ...basePostData };
+
+      // Clean up postData
+      if (postData.mediaUrls && typeof postData.mediaUrls === 'object') {
+          postData.mediaUrls = JSON.stringify(postData.mediaUrls);
+      }
+      if (postData.tags && typeof postData.tags === 'object') {
+          postData.tags = JSON.stringify(postData.tags);
+      }
+
+      // Prepare nested updates
+      if (post.postType === 'EVENT' && eventData) {
+          postData.event = {
+              upsert: {
+                  create: {
+                      masjidId: post.masjidId,
+                      title: eventData.title || post.title,
+                      startTime: new Date(eventData.startTime),
+                      endTime: new Date(eventData.endTime),
+                      location: eventData.location,
+                      description: eventData.description,
+                      isOnline: eventData.isOnline,
+                      meetingLink: eventData.meetingLink
+                  },
+                  update: {
+                      title: eventData.title,
+                      startTime: eventData.startTime ? new Date(eventData.startTime) : undefined,
+                      endTime: eventData.endTime ? new Date(eventData.endTime) : undefined,
+                      location: eventData.location,
+                      description: eventData.description,
+                      isOnline: eventData.isOnline,
+                      meetingLink: eventData.meetingLink
+                  }
+              }
+          };
+      }
+
+      if (post.postType === 'CAMPAIGN' && campaignData) {
+          postData.campaign = {
+              upsert: {
+                  create: {
+                      masjidId: post.masjidId,
+                      title: campaignData.title || post.title,
+                      targetAmount: parseFloat(campaignData.targetAmount),
+                      startDate: new Date(campaignData.startDate || new Date()),
+                      endDate: campaignData.endDate ? new Date(campaignData.endDate) : null,
+                      description: campaignData.description
+                  },
+                  update: {
+                      title: campaignData.title,
+                      targetAmount: campaignData.targetAmount ? parseFloat(campaignData.targetAmount) : undefined,
+                      startDate: campaignData.startDate ? new Date(campaignData.startDate) : undefined,
+                      endDate: campaignData.endDate ? new Date(campaignData.endDate) : undefined,
+                      description: campaignData.description
+                  }
+              }
+          };
+      }
+
+      if (post.postType === 'IFTAR' && iftarData) {
+          postData.iftarSchedule = {
+              upsert: {
+                  create: {
+                      masjidId: post.masjidId,
+                      startDate: new Date(iftarData.startDate || new Date()),
+                      endDate: iftarData.endDate ? new Date(iftarData.endDate) : null,
+                      description: iftarData.description
+                  },
+                  update: {
+                      startDate: iftarData.startDate ? new Date(iftarData.startDate) : undefined,
+                      endDate: iftarData.endDate ? new Date(iftarData.endDate) : undefined,
+                      description: iftarData.description
+                  }
+              }
+          };
+      }
+
+      const updatedPost = await prisma.masjidPost.update({
+          where: { id: postId },
+          data: postData,
+          include: {
+              event: true,
+              campaign: true,
+              iftarSchedule: true
+          }
+      });
+
+      return {
+          ...updatedPost,
+          mediaUrls: updatedPost.mediaUrls ? JSON.parse(updatedPost.mediaUrls) : null,
+          tags: updatedPost.tags ? JSON.parse(updatedPost.tags) : null
+      };
   }
 
   /**
@@ -625,7 +882,8 @@ class MasjidService {
   async searchMasjids({ page, limit, query, city, country }) {
     try {
       const where = {
-        isActive: true
+        isActive: true,
+        status: 'APPROVED'
       };
 
       if (query) {
@@ -814,6 +1072,93 @@ class MasjidService {
   }
 
   /**
+   * Get all masjids for admin (with pagination and status filter)
+   */
+  async getMasjidsForAdmin({ page = 1, limit = 20, status, search }) {
+    const where = {};
+    
+    if (status) {
+      where.status = status;
+    }
+
+    if (search) {
+      where.OR = [
+        { name: { contains: search, mode: 'insensitive' } },
+        { city: { contains: search, mode: 'insensitive' } },
+        { country: { contains: search, mode: 'insensitive' } }
+      ];
+    }
+
+    const [masjids, totalCount] = await Promise.all([
+      prisma.masjid.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        skip: (page - 1) * limit,
+        take: limit,
+        include: {
+            members: {
+                where: { role: 'ADMIN' },
+                include: {
+                    user: {
+                        select: {
+                            email: true,
+                            firstName: true,
+                            lastName: true,
+                            phone: true
+                        }
+                    }
+                },
+                take: 1
+            }
+        }
+      }),
+      prisma.masjid.count({ where })
+    ]);
+
+    return {
+      masjids,
+      pagination: {
+        page,
+        limit,
+        totalCount,
+        totalPages: Math.ceil(totalCount / limit)
+      }
+    };
+  }
+
+  /**
+   * Get Masjid By ID
+   */
+  async adminMasjidById(masjidId) {
+      const masjid = await prisma.masjid.findUnique({
+          where: { id: masjidId },
+          include: {
+              members: {
+                  where: { role: 'ADMIN' },
+                  include: {
+                      user: {
+                          select: {
+                              id: true,
+                              firstName: true,
+                              lastName: true,
+                              email: true,
+                              phone: true,
+                              profilePicture: true
+                          }
+                      }
+                  }
+              }
+          }
+      });
+
+      if (!masjid) {
+          throw new ApiError(404, 'Masjid not found', 'MASJID_NOT_FOUND');
+      }
+
+      return masjid;
+  }
+
+  /**
    * Create a Masjid
    */
   async createMasjid(userId, data) {
@@ -833,6 +1178,56 @@ class MasjidService {
 
           return masjid;
       });
+  }
+
+  /**
+   * Approve a masjid (Admin only)
+   */
+  async approveMasjid(masjidId) {
+      const masjid = await prisma.masjid.findUnique({
+          where: { id: masjidId }
+      });
+
+      if (!masjid) {
+          throw new ApiError(404, 'Masjid not found', 'MASJID_NOT_FOUND');
+      }
+
+      const updatedMasjid = await prisma.masjid.update({
+          where: { id: masjidId },
+          data: {
+              status: 'APPROVED',
+              isActive: true
+          }
+      });
+
+      // Notify the creator/admin
+      try {
+          const creatorMember = await prisma.masjidMember.findFirst({
+              where: {
+                  masjidId: masjidId,
+                  role: 'ADMIN'
+              },
+              orderBy: {
+                  joinedAt: 'asc'
+              }
+          });
+
+          if (creatorMember) {
+              // Lazy load notification service to avoid circular dependency risks
+              const notificationService = require('./notificationService');
+              await notificationService.createNotification(creatorMember.userId, {
+                  title: 'Masjid Approved',
+                  message: `Your masjid "${updatedMasjid.name}" has been approved and is now active.`,
+                  notificationType: 'MASJID_APPROVED',
+                  data: { masjidId: updatedMasjid.id }
+              });
+          }
+      } catch (error) {
+          console.error('[ERROR] Failed to send approval notification:', error);
+          // Don't fail the approval if notification fails
+      }
+
+      return updatedMasjid;
   }
 
   /**
@@ -927,7 +1322,7 @@ class MasjidService {
    * Add a Comment
    */
   async addComment(userId, postId, content) {
-      return prisma.postComment.create({
+      const comment = await prisma.postComment.create({
           data: {
               userId,
               postId,
@@ -939,6 +1334,31 @@ class MasjidService {
               }
           }
       });
+
+      // NOTIFICATION LOGIC
+      try {
+          const post = await prisma.masjidPost.findUnique({
+              where: { id: postId },
+              select: { userId: true, id: true, masjidId: true }
+          });
+          
+          if (post && post.userId !== userId) {
+              const notificationService = require('./notificationService');
+              const commenter = await prisma.user.findUnique({ where: { id: userId }, select: { firstName: true, lastName: true } });
+              const commenterName = commenter ? `${commenter.firstName} ${commenter.lastName}`.trim() : 'Someone';
+
+              await notificationService.createNotification(post.userId, {
+                  title: 'New Comment',
+                  message: `${commenterName} commented on your post.`,
+                  notificationType: 'POST_COMMENT',
+                  data: { postId: post.id, commentId: comment.id, masjidId: post.masjidId }
+              });
+          }
+      } catch (notifError) {
+          console.error('[WARN] Failed to send comment notification:', notifError);
+      }
+
+      return comment;
   }
 
   /**
@@ -992,6 +1412,30 @@ class MasjidService {
                   userId
               }
           });
+
+          // NOTIFICATION LOGIC
+          try {
+              const post = await prisma.masjidPost.findUnique({
+                  where: { id: postId },
+                  select: { userId: true, id: true, masjidId: true }
+              });
+
+              if (post && post.userId !== userId) {
+                  const notificationService = require('./notificationService');
+                  const liker = await prisma.user.findUnique({ where: { id: userId }, select: { firstName: true, lastName: true } });
+                  const likerName = liker ? `${liker.firstName} ${liker.lastName}`.trim() : 'Someone';
+
+                  await notificationService.createNotification(post.userId, {
+                      title: 'New Like',
+                      message: `${likerName} liked your post.`,
+                      notificationType: 'POST_LIKE',
+                      data: { postId: post.id, masjidId: post.masjidId }
+                  });
+              }
+          } catch (notifError) {
+              console.error('[WARN] Failed to send like notification:', notifError);
+          }
+
           return { isLiked: true };
       }
   }

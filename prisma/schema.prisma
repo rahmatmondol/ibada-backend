@@ -271,7 +271,8 @@ model Masjid {
   website     String?
   phone       String?
   email       String?
-  isActive    Boolean  @default(true) @map("is_active")
+  status      String   @default("PENDING") // PENDING, APPROVED, REJECTED
+  isActive    Boolean  @default(false) @map("is_active")
   createdAt   DateTime @default(now()) @map("created_at")
   updatedAt   DateTime @updatedAt @map("updated_at")
 
@@ -312,6 +313,7 @@ model MasjidPost {
   mediaUrls     String?   @map("media_urls") // JSON as string
   tags          String?   // JSON as string
   isPublic      Boolean   @default(true) @map("is_public")
+  isPinned      Boolean   @default(false) @map("is_pinned")
   likesCount    Int       @default(0) @map("likes_count")
   commentsCount Int       @default(0) @map("comments_count")
   status        String    @default("PUBLISHED") // DRAFT, PENDING, PUBLISHED, ARCHIVED

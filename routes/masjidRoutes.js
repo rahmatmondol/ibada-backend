@@ -1,6 +1,6 @@
 const express = require('express');
 const rateLimit = require('express-rate-limit');
-const { authenticateToken, requireVerification, requirePaidSubscription } = require('../middleware/auth');
+const { authenticateToken, requireVerification, requirePaidSubscription, requireAdmin } = require('../middleware/auth');
 const { asyncHandler } = require('../middleware/errorHandler');
 const { uploadMasjidImage, uploadMasjidCover } = require('../middleware/upload');
 const masjidController = require('../controllers/masjidController');
@@ -53,19 +53,30 @@ router.get('/',
 router.post('/',
     authenticateToken,
     requireVerification,
-    requirePaidSubscription,
     uploadMasjidCover,
     asyncHandler(masjidController.createMasjid)
 );
 
 /**
- * @route   GET /api/v1/masjids/my-created-masjids
- * @desc    Get masjids created by the user (admin role)
- * @access  Private
+ * @route   PUT /api/v1/masjids/:id/approve
+ * @desc    Approve a pending masjid (Admin only)
+ * @access  Private (Admin)
  */
-router.get('/my-created-masjids',
+router.put('/:id/approve',
     authenticateToken,
-    asyncHandler(masjidController.getCreatedMasjids)
+    requireAdmin,
+    asyncHandler(masjidController.approveMasjid)
+);
+
+/**
+ * @route   GET /api/v1/masjids/my-created-masjids
+ * @desc    Get masjids for admin dashboard
+ * @access  Private (Admin)
+ */
+router.get('/admin/list',
+    authenticateToken,
+    requireAdmin,
+    asyncHandler(masjidController.getMasjidsForAdmin)
 );
 
 /**
@@ -78,9 +89,15 @@ router.get('/my-masjids',
     asyncHandler(masjidController.getMyMasjids)
 );
 
-// ===================
-// MASJID POST ROUTES
-// ===================
+/**
+ * @route   GET /api/v1/masjids/my-created-masjids
+ * @desc    Get masjids created by user
+ * @access  Private
+ */
+router.get('/my-created-masjids',
+    authenticateToken,
+    asyncHandler(masjidController.getCreatedMasjids)
+);
 
 /**
  * @route   GET /api/v1/masjids/posts
@@ -107,6 +124,26 @@ router.post('/posts',
 );
 
 /**
+ * @route   GET /api/v1/masjids/:masjidId
+ * @desc    Get masjid details by ID
+ * @access  Private (Optional)
+ */
+router.get('/:masjidId',
+    authenticateToken, // Optional if public, but good for checking membership
+    asyncHandler(masjidController.getMasjidById)
+);
+
+/**
+ * @route   GET /api/v1/masjids/:id
+ * @desc    Get masjid details by ID (General/Admin use)
+ * @access  Private
+ */
+router.get('/admin/:id',
+    authenticateToken,
+    asyncHandler(masjidController.adminMasjidById)
+);
+
+/**
  * @route   GET /api/v1/masjids/posts/:postId
  * @desc    Get specific masjid post
  * @access  Private
@@ -115,6 +152,29 @@ router.get('/posts/:postId',
   authenticateToken,
   masjidRateLimit,
   asyncHandler(masjidController.getPost)
+);
+
+/**
+ * @route   DELETE /api/v1/masjids/posts/:postId
+ * @desc    Delete a post (Author or Admin/Moderator only)
+ * @access  Private
+ */
+router.delete('/posts/:postId',
+    authenticateToken,
+    requireVerification,
+    asyncHandler(masjidController.deletePost)
+);
+
+/**
+ * @route   PUT /api/v1/masjids/posts/:postId
+ * @desc    Update a post (Author only)
+ * @access  Private
+ */
+router.put('/posts/:postId',
+    authenticateToken,
+    requireVerification,
+    uploadMasjidImage,
+    asyncHandler(masjidController.updatePost)
 );
 
 /**
@@ -184,15 +244,7 @@ router.post('/posts/:postId/like',
     asyncHandler(masjidController.toggleLike)
 );
 
-/**
- * @route   GET /api/v1/masjids/:masjidId
- * @desc    Get masjid details by ID
- * @access  Private (Optional)
- */
-router.get('/:masjidId',
-    authenticateToken, // Optional if public, but good for checking membership
-    asyncHandler(masjidController.getMasjidById)
-);
+
 
 /**
  * @route   GET /api/v1/masjids/:masjidId/posts/pending

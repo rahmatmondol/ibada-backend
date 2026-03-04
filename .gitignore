@@ -57,3 +57,6 @@ uploads
 prisma
 ecosystem.config.js
 .gitignore
+
+# Bun cache
+.bun/
