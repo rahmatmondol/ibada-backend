@@ -106,6 +106,12 @@ router.delete('/:groupId/juz/:juzNumber/leave',
   asyncHandler(quranGroupController.leaveJuz.bind(quranGroupController))
 );
 
+// Leave Group (Member)
+router.delete('/:groupId/leave', 
+  authenticateToken, 
+  asyncHandler(quranGroupController.leaveGroup.bind(quranGroupController))
+);
+
 // Remove Assignment (Admin)
 router.delete('/:groupId/members/:targetMemberId/assignments/:juzNumber', 
   authenticateToken, 

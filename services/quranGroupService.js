@@ -239,8 +239,18 @@ class QuranGroupService {
           userId,
           role: 'MEMBER',
           status: 'REQUESTED'
-        }
+        },
+        include: { user: true }
       });
+
+      // Notify Admins
+      await this._notifyGroupAdmins(
+          groupId,
+          'New Join Request',
+          `${member.user.firstName} ${member.user.lastName} requested to join the group`,
+          { groupId, userId },
+          userId
+      );
 
       return member;
     } catch (error) {
@@ -273,8 +283,18 @@ class QuranGroupService {
       // Accept
       const updatedMember = await prisma.quranGroupMember.update({
         where: { id: member.id },
-        data: { status: 'JOINED', joinedAt: new Date() }
+        data: { status: 'JOINED', joinedAt: new Date() },
+        include: { user: true }
       });
+
+      // Notify Admins
+      await this._notifyGroupAdmins(
+          groupId,
+          'New Member Joined',
+          `${updatedMember.user.firstName} ${updatedMember.user.lastName} joined the group`,
+          { groupId, userId },
+          userId
+      );
 
       // Increment group count
       await prisma.quranGroup.update({
@@ -330,8 +350,26 @@ class QuranGroupService {
         // Approve
         const updatedMember = await prisma.quranGroupMember.update({
             where: { id: targetMember.id },
-            data: { status: 'JOINED', joinedAt: new Date() }
+            data: { status: 'JOINED', joinedAt: new Date() },
+            include: { user: true }
         });
+
+        // Notify User
+        await notificationService.createNotification(targetUserId, {
+            title: 'Group Join Request Approved',
+            message: `Your request to join group has been approved.`,
+            notificationType: 'GROUP_JOIN_APPROVED',
+            data: { groupId }
+        });
+
+        // Notify other admins (excluding requester)
+        await this._notifyGroupAdmins(
+            groupId,
+            'New Member Joined',
+            `${updatedMember.user.firstName} ${updatedMember.user.lastName} joined the group`,
+            { groupId, userId: targetUserId },
+            requesterId
+        );
 
         await prisma.quranGroup.update({
             where: { id: groupId },
@@ -688,7 +726,8 @@ class QuranGroupService {
   async updateProgress(userId, groupId, juzNumber, completedAyahs, lastReadAyah, isCompleted) {
     try {
         const member = await prisma.quranGroupMember.findUnique({
-            where: { groupId_userId: { groupId, userId } }
+            where: { groupId_userId: { groupId, userId } },
+            include: { user: true }
         });
 
         if (!member) throw new ApiError(404, 'Member not found');
@@ -704,6 +743,9 @@ class QuranGroupService {
 
         if (!assignment) throw new ApiError(404, 'Juz not assigned to you');
 
+        const isStarting = (!assignment.completedAyahs || assignment.completedAyahs === 0) && completedAyahs > 0;
+        const isCompleting = !assignment.isCompleted && isCompleted;
+
         const updated = await prisma.quranGroupAssignment.update({
             where: { id: assignment.id },
             data: {
@@ -712,6 +754,56 @@ class QuranGroupService {
                 isCompleted: isCompleted || false
             }
         });
+
+        if (isStarting) {
+            await this._notifyGroupAdmins(
+                groupId,
+                'Juz Started',
+                `${member.user.firstName} ${member.user.lastName} started Juz ${juzNumber}`,
+                { groupId, juzNumber, userId },
+                userId
+            );
+        }
+
+        if (isCompleting) {
+            // Notify Admins
+            await this._notifyGroupAdmins(
+                groupId,
+                'Juz Completed',
+                `${member.user.firstName} ${member.user.lastName} completed Juz ${juzNumber}`,
+                { groupId, juzNumber, userId },
+                userId
+            );
+
+            // Notify Other Members
+            await this._notifyGroupMembers(
+                groupId,
+                'Juz Completed',
+                `${member.user.firstName} ${member.user.lastName} completed Juz ${juzNumber}`,
+                { groupId, juzNumber, userId },
+                userId
+            );
+
+            // Check for Group Completion (Khatam)
+            const completedJuzs = await prisma.quranGroupAssignment.findMany({
+                where: {
+                    member: { groupId },
+                    isCompleted: true
+                },
+                select: { juzNumber: true },
+                distinct: ['juzNumber']
+            });
+
+            if (completedJuzs.length === 30) {
+                 await this._notifyGroupMembers(
+                    groupId,
+                    'Khatam Completed!',
+                    `Alhamdulillah! The group has completed the Quran Khatam.`,
+                    { groupId },
+                    null 
+                );
+            }
+        }
 
         // If completed, assign next available Juz
         if (isCompleted) {
@@ -1237,6 +1329,110 @@ class QuranGroupService {
         console.error('[QURAN_GROUP] Error getting my group details:', error);
         throw new ApiError(500, 'Failed to retrieve my group details');
     }
+  }
+
+  /**
+   * Leave Group (Member leaves the group)
+   */
+  async leaveGroup(userId, groupId) {
+    try {
+      const group = await prisma.quranGroup.findUnique({
+        where: { id: groupId },
+        include: { members: { include: { user: true } } }
+      });
+
+      if (!group) throw new ApiError(404, 'Group not found');
+
+      const member = group.members.find(m => m.userId === userId);
+      if (!member) {
+        throw new ApiError(403, 'You are not a member of this group');
+      }
+
+      // Remove member
+      await prisma.quranGroupMember.delete({
+        where: { id: member.id }
+      });
+
+      // Remove assignments
+      await prisma.quranGroupAssignment.deleteMany({
+        where: { memberId: member.id }
+      });
+
+      // Decrement count
+      await prisma.quranGroup.update({
+        where: { id: groupId },
+        data: { currentMembers: { decrement: 1 } }
+      });
+
+      // Notify Admins
+      await this._notifyGroupAdmins(
+        groupId, 
+        'Member Left', 
+        `${member.user.firstName} ${member.user.lastName} left the group`, 
+        { groupId, userId },
+        userId 
+      );
+
+      return { message: 'Successfully left the group' };
+    } catch (error) {
+        if (error instanceof ApiError) throw error;
+        console.error('[QURAN_GROUP] Error leaving group:', error);
+        throw new ApiError(500, 'Failed to leave group');
+    }
+  }
+
+  /**
+   * Helper: Notify Group Admins
+   */
+  async _notifyGroupAdmins(groupId, title, message, data, excludeUserId) {
+      try {
+          const admins = await prisma.quranGroupMember.findMany({
+              where: {
+                  groupId,
+                  role: 'ADMIN',
+                  userId: { not: excludeUserId }
+              },
+              select: { userId: true }
+          });
+
+          for (const admin of admins) {
+              await notificationService.createNotification(admin.userId, {
+                  title,
+                  message,
+                  notificationType: 'GROUP_ACTIVITY',
+                  data
+              });
+          }
+      } catch (error) {
+          console.error('[QURAN_GROUP] Error notifying admins:', error);
+      }
+  }
+
+  /**
+   * Helper: Notify Group Members
+   */
+  async _notifyGroupMembers(groupId, title, message, data, excludeUserId) {
+      try {
+          const members = await prisma.quranGroupMember.findMany({
+              where: {
+                  groupId,
+                  status: 'JOINED',
+                  userId: { not: excludeUserId }
+              },
+              select: { userId: true }
+          });
+
+          for (const member of members) {
+              await notificationService.createNotification(member.userId, {
+                  title,
+                  message,
+                  notificationType: 'GROUP_ACTIVITY',
+                  data
+              });
+          }
+      } catch (error) {
+          console.error('[QURAN_GROUP] Error notifying members:', error);
+      }
   }
 }
 
