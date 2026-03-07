@@ -9,6 +9,41 @@ const prisma = getPrismaClient();
  */
 class MasjidService {
   /**
+   * Toggle Pin Status
+   */
+  async togglePin(userId, postId) {
+    try {
+      const post = await prisma.masjidPost.findUnique({
+        where: { id: postId },
+        include: { masjid: true }
+      });
+
+      if (!post) {
+        throw new ApiError(404, 'Post not found');
+      }
+
+      // Check permission: Must be Admin/Moderator of the masjid
+      const membership = await prisma.masjidMember.findUnique({
+        where: { masjidId_userId: { masjidId: post.masjidId, userId } }
+      });
+
+      if (!membership || !['ADMIN'].includes(membership.role)) {
+        throw new ApiError(403, 'Unauthorized. Only Admins and Moderators can pin/unpin posts.');
+      }
+
+      const updatedPost = await prisma.masjidPost.update({
+        where: { id: postId },
+        data: { isPinned: !post.isPinned }
+      });
+
+      return updatedPost;
+    } catch (error) {
+      console.error('[ERROR] Toggle pin failed:', error);
+      throw error;
+    }
+  }
+
+  /**
    * Get masjid posts with pagination and filtering
    */
   async getPosts({ page, limit, type, filterUserId, currentUserId, masjidId }) {

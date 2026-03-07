@@ -235,6 +235,17 @@ router.get('/posts/:postId/comments',
 );
 
 /**
+ * @route   POST /api/v1/masjids/posts/:postId/pin
+ * @desc    Toggle pin status of a post (Admin/Moderator only)
+ * @access  Private
+ */
+router.post('/posts/:postId/pin',
+  authenticateToken,
+  requireVerification,
+  asyncHandler(masjidController.togglePin)
+);
+
+/**
  * @route   POST /api/v1/masjids/posts/:postId/like
  * @desc    Toggle like on a post
  * @access  Private

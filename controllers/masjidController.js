@@ -718,6 +718,26 @@ class MasjidController {
   }
 
   /**
+   * Toggle Pin Status
+   */
+  async togglePin(req, res, next) {
+    try {
+      const { postId } = req.params;
+      const userId = req.user.id;
+
+      const result = await masjidService.togglePin(userId, postId);
+
+      res.json({
+        success: true,
+        message: result.isPinned ? 'Post pinned successfully' : 'Post unpinned successfully',
+        data: result
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
    * Toggle Like
    */
   async toggleLike(req, res, next) {
