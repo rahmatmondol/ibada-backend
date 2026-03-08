@@ -206,6 +206,162 @@ class UserService {
   }
 
   /**
+   * Get user total points
+   */
+  async getTotalPoints(userId) {
+    try {
+      const user = await prisma.user.findUnique({
+        where: { id: userId },
+        select: { totalPoints: true }
+      });
+
+      if (!user) {
+        throw new ApiError(404, 'User not found');
+      }
+
+      return { balance: user.totalPoints };
+    } catch (error) {
+      if (error instanceof ApiError) {
+        throw error;
+      }
+      console.error('[USER] Error getting user points:', error);
+      throw new ApiError(500, 'Failed to get user points');
+    }
+  }
+
+  /**
+   * Purchase item with points
+   */
+  async purchaseItem(userId, itemData) {
+    try {
+      const { itemName, cost } = itemData;
+
+      if (!itemName || !cost || cost <= 0) {
+        throw new ApiError(400, 'Invalid item name or cost');
+      }
+
+      // Start a transaction to ensure atomicity
+      return await prisma.$transaction(async (tx) => {
+        // 1. Get user and check balance
+        const user = await tx.user.findUnique({
+          where: { id: userId },
+          select: { totalPoints: true }
+        });
+
+        if (!user) {
+          throw new ApiError(404, 'User not found');
+        }
+
+        if (user.totalPoints < cost) {
+          throw new ApiError(400, 'Insufficient points');
+        }
+
+        // 2. Deduct points
+        const updatedUser = await tx.user.update({
+          where: { id: userId },
+          data: {
+            totalPoints: {
+              decrement: cost
+            }
+          },
+          select: { totalPoints: true }
+        });
+
+        // 3. Record transaction
+        const transaction = await tx.paymentTransaction.create({
+          data: {
+            userId,
+            amount: cost,
+            currency: 'POINTS',
+            paymentMethod: 'POINT_REDEMPTION',
+            transactionId: `txn_pts_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
+            status: 'COMPLETED',
+            metadata: JSON.stringify({ itemName })
+          }
+        });
+
+        console.log(`[USER] Purchase successful: ${userId} bought ${itemName} for ${cost}`);
+
+        return {
+          success: true,
+          balance: updatedUser.totalPoints,
+          transaction: {
+            id: transaction.id,
+            item: itemName,
+            cost: cost,
+            date: transaction.createdAt
+          }
+        };
+      });
+    } catch (error) {
+      if (error instanceof ApiError) {
+        throw error;
+      }
+      console.error('[USER] Error processing purchase:', error);
+      throw new ApiError(500, 'Failed to process purchase');
+    }
+  }
+
+  /**
+   * Get user point transactions
+   */
+  async getUserTransactions(userId, options = {}) {
+    try {
+      const { page = 1, limit = 20 } = options;
+      const skip = (page - 1) * limit;
+
+      const [transactions, total] = await Promise.all([
+        prisma.paymentTransaction.findMany({
+          where: {
+            userId,
+            currency: 'POINTS'
+          },
+          orderBy: { createdAt: 'desc' },
+          skip,
+          take: limit
+        }),
+        prisma.paymentTransaction.count({
+          where: {
+            userId,
+            currency: 'POINTS'
+          }
+        })
+      ]);
+
+      // Format transactions
+      const formattedTransactions = transactions.map(t => {
+        let itemName = 'Point Transaction';
+        try {
+          const meta = JSON.parse(t.metadata || '{}');
+          if (meta.itemName) itemName = meta.itemName;
+        } catch (e) {}
+
+        return {
+          id: t.id,
+          amount: t.amount,
+          type: t.paymentMethod === 'POINT_REDEMPTION' ? 'SPENT' : 'EARNED', // Currently only SPENT is implemented via this table for points
+          description: itemName,
+          date: t.createdAt,
+          status: t.status
+        };
+      });
+
+      return {
+        transactions: formattedTransactions,
+        pagination: {
+          page,
+          limit,
+          total,
+          pages: Math.ceil(total / limit)
+        }
+      };
+    } catch (error) {
+      console.error('[USER] Error getting transactions:', error);
+      throw new ApiError(500, 'Failed to get transactions');
+    }
+  }
+
+  /**
    * Get user's children (for parent accounts)
    */
   async getUserChildren(parentId) {
@@ -882,7 +1038,7 @@ class UserService {
         throw new ApiError(403, 'You can only view activities for your own children');
       }
 
-      const [tasks, userAmols, prayerLogs, tasbihSessions] = await Promise.all([
+      const [tasks, userAmols, prayerLogs, tasbihSessions, purchases] = await Promise.all([
         prisma.userTask.findMany({
           where: { userId: childId },
           orderBy: { updatedAt: 'desc' },
@@ -906,6 +1062,14 @@ class UserService {
         prisma.tasbihSession.findMany({
           where: { userId: childId, isCompleted: true },
           orderBy: { updatedAt: 'desc' },
+          take: takeLimit
+        }),
+        prisma.paymentTransaction.findMany({
+          where: {
+            userId: childId,
+            currency: 'POINTS'
+          },
+          orderBy: { createdAt: 'desc' },
           take: takeLimit
         })
       ]);
@@ -943,7 +1107,23 @@ class UserService {
           points: ts.pointsEarned,
           timestamp: ts.updatedAt || ts.completedAt,
           details: { count: ts.currentCount }
-        }))
+        })),
+        ...purchases.map(p => {
+          let itemName = 'Item Purchase';
+          try {
+            const meta = JSON.parse(p.metadata || '{}');
+            if (meta.itemName) itemName = meta.itemName;
+          } catch (e) {}
+          
+          return {
+            id: p.id,
+            type: 'PURCHASE',
+            title: itemName,
+            points: -p.amount,
+            timestamp: p.createdAt,
+            details: { cost: p.amount }
+          };
+        })
       ];
 
       // Sort by timestamp desc and take top N

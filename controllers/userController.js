@@ -83,6 +83,67 @@ class UserController {
   }
 
   /**
+   * Get total points for current user
+   */
+  async getTotalPoints(req, res, next) {
+    try {
+      const userId = req.user.id;
+      const points = await userService.getTotalPoints(userId);
+
+      res.json({
+        success: true,
+        message: 'currency retrieved successfully',
+        data: points
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * Purchase item with points
+   */
+  async purchaseItem(req, res, next) {
+    try {
+      const userId = req.user.id;
+      const { itemName, cost } = req.body;
+
+      const result = await userService.purchaseItem(userId, { itemName, cost });
+
+      res.json({
+        success: true,
+        message: 'Item purchased successfully',
+        data: result
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * Get user point transactions
+   */
+  async getUserTransactions(req, res, next) {
+    try {
+      const userId = req.user.id;
+      const { page, limit } = req.query;
+
+      const result = await userService.getUserTransactions(userId, {
+        page: parseInt(page) || 1,
+        limit: parseInt(limit) || 20
+      });
+
+      res.json({
+        success: true,
+        message: 'Transactions retrieved successfully',
+        data: result
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
    * Get user by ID (for admin or parent accessing child)
    */
   async getUserById(req, res, next) {

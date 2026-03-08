@@ -88,6 +88,7 @@ model User {
   ywtlComments    YwtlComment[]
   ywtlLikes       YwtlLike[]
   dhikrLogs       DhikrLog[]
+  userAssets      UserAsset[]
 
   @@map("users")
 }
@@ -1407,4 +1408,23 @@ model DailyQuote {
 
   @@unique([dateKey, timeBucket, language])
   @@map("daily_quotes")
+}
+
+// User Asset model (for 3D/Game assets)
+model UserAsset {
+  id        String   @id @default(cuid())
+  userId    String   @map("user_id")
+  assetId   String   @map("asset_id") // e.g. "oak", "pine"
+  x         Float    @default(0)
+  y         Float    @default(0)
+  z         Float    @default(0)
+  rotation  Float    @default(0)
+  scale     Float    @default(1)
+  metadata  String?  // JSON for extra props
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_assets")
 }

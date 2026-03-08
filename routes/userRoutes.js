@@ -1,6 +1,7 @@
 const express = require('express');
 const rateLimit = require('express-rate-limit');
 const userController = require('../controllers/userController');
+const assetController = require('../controllers/assetController');
 const { authenticateToken, requireParent, requireSelfOrAdmin, sensitiveOperationLogger } = require('../middleware/auth');
 const { asyncHandler } = require('../middleware/errorHandler');
 const { validateProfileUpdate, validateChildCreation, validateUserSettings, validateSearch } = require('../utils/validation');
@@ -67,6 +68,77 @@ router.post('/profile/picture',
   userRateLimit,
   sensitiveOperationLogger,
   asyncHandler(userController.uploadProfilePicture)
+);
+
+/**
+ * @route   GET /api/v1/users/player/currency
+ * @desc    Get user total points
+ * @access  Private
+ */
+router.get('/player/currency', 
+  authenticateToken,
+  asyncHandler(userController.getTotalPoints)
+);
+
+/**
+ * @route   POST /api/v1/users/player/purchase
+ * @desc    Purchase item with points
+ * @access  Private
+ */
+router.post('/player/purchase',
+  authenticateToken,
+  sensitiveOperationLogger,
+  asyncHandler(userController.purchaseItem)
+);
+
+/**
+ * @route   GET /api/v1/users/player/transactions
+ * @desc    Get user point transactions
+ * @access  Private
+ */
+router.get('/player/transactions',
+  authenticateToken,
+  asyncHandler(userController.getUserTransactions)
+);
+
+/**
+ * @route   POST /api/v1/users/player/assets
+ * @desc    Create new asset(s)
+ * @access  Private
+ */
+router.post('/player/assets',
+  authenticateToken,
+  asyncHandler(assetController.createAsset)
+);
+
+/**
+ * @route   GET /api/v1/users/player/assets
+ * @desc    Get all user assets
+ * @access  Private
+ */
+router.get('/player/assets',
+  authenticateToken,
+  asyncHandler(assetController.getAssets)
+);
+
+/**
+ * @route   PUT /api/v1/users/player/assets/:assetId
+ * @desc    Update an asset
+ * @access  Private
+ */
+router.put('/player/assets/:assetId',
+  authenticateToken,
+  asyncHandler(assetController.updateAsset)
+);
+
+/**
+ * @route   DELETE /api/v1/users/player/assets/:assetId
+ * @desc    Delete an asset
+ * @access  Private
+ */
+router.delete('/player/assets/:assetId',
+  authenticateToken,
+  asyncHandler(assetController.deleteAsset)
 );
 
 /**
