@@ -1269,27 +1269,124 @@ class MasjidService {
    * Join a Masjid
    */
   async joinMasjid(userId, masjidId) {
-      return prisma.masjidMember.create({
-          data: {
-              userId,
-              masjidId,
-              role: 'MEMBER'
+    try {
+      const membership = await prisma.masjidMember.create({
+        data: {
+          userId,
+          masjidId,
+          role: 'MEMBER'
+        },
+        include: {
+          user: {
+            select: { firstName: true, lastName: true }
+          },
+          masjid: {
+            select: { name: true }
           }
+        }
       });
+
+      // Notify Admins
+      try {
+        const notificationService = require('./notificationService');
+        
+        const admins = await prisma.masjidMember.findMany({
+          where: {
+            masjidId,
+            role: { in: ['ADMIN', 'MODERATOR'] }
+          },
+          select: { userId: true }
+        });
+
+        for (const admin of admins) {
+          // Don't notify self (if admin joins... unlikely but possible in some flows)
+          if (admin.userId !== userId) {
+            await notificationService.createNotification(admin.userId, {
+              title: 'New Member Joined',
+              message: `${membership.user.firstName} ${membership.user.lastName} has joined ${membership.masjid.name}.`,
+              notificationType: 'MASJID_MEMBER_JOINED',
+              data: { masjidId, userId }
+            });
+          }
+        }
+      } catch (notifError) {
+        console.error('[WARN] Failed to send join notification:', notifError);
+      }
+
+      return membership;
+    } catch (error) {
+      console.error('[ERROR] Join masjid failed:', error);
+      throw error;
+    }
   }
   
   /**
    * Leave a Masjid
    */
   async leaveMasjid(userId, masjidId) {
-      return prisma.masjidMember.delete({
-          where: {
-              masjidId_userId: {
-                  masjidId,
-                  userId
-              }
+    try {
+      const membership = await prisma.masjidMember.findUnique({
+        where: {
+          masjidId_userId: {
+            masjidId,
+            userId
           }
+        },
+        include: {
+          user: {
+            select: { firstName: true, lastName: true }
+          },
+          masjid: {
+            select: { name: true }
+          }
+        }
       });
+
+      if (!membership) {
+        throw new ApiError(404, 'Membership not found', 'MEMBERSHIP_NOT_FOUND');
+      }
+
+      await prisma.masjidMember.delete({
+        where: {
+          masjidId_userId: {
+            masjidId,
+            userId
+          }
+        }
+      });
+
+      // Notify Admins
+      try {
+        const notificationService = require('./notificationService');
+        
+        const admins = await prisma.masjidMember.findMany({
+          where: {
+            masjidId,
+            role: { in: ['ADMIN', 'MODERATOR'] }
+          },
+          select: { userId: true }
+        });
+
+        for (const admin of admins) {
+          if (admin.userId !== userId) {
+            await notificationService.createNotification(admin.userId, {
+              title: 'Member Left',
+              message: `${membership.user.firstName} ${membership.user.lastName} has left ${membership.masjid.name}.`,
+              notificationType: 'MASJID_MEMBER_LEFT',
+              data: { masjidId, userId }
+            });
+          }
+        }
+      } catch (notifError) {
+        console.error('[WARN] Failed to send leave notification:', notifError);
+      }
+
+      return { message: 'Left masjid successfully' };
+    } catch (error) {
+      if (error instanceof ApiError) throw error;
+      console.error('[ERROR] Leave masjid failed:', error);
+      throw new ApiError(500, 'Failed to leave masjid');
+    }
   }
 
   /**
