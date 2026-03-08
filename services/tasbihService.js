@@ -55,13 +55,29 @@ class TasbihService {
       });
 
       // Update user's total points
-      await prisma.user.update({
-        where: { id: userId },
-        data: {
-          totalPoints: {
-            increment: pointsEarned
+      await prisma.$transaction(async (tx) => {
+        await tx.user.update({
+          where: { id: userId },
+          data: {
+            totalPoints: {
+              increment: pointsEarned
+            }
           }
-        }
+        });
+
+        await tx.userTransaction.create({
+          data: {
+            userId,
+            amount: pointsEarned,
+            type: 'EARN',
+            description: `Tasbih: ${tasbihList.name}`,
+            metadata: JSON.stringify({ 
+              tasbihListId,
+              tasbihName: tasbihList.name,
+              count: count
+            })
+          }
+        });
       });
 
       return {

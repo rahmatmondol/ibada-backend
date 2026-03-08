@@ -267,16 +267,14 @@ class UserService {
           select: { totalPoints: true }
         });
 
-        // 3. Record transaction
-        const transaction = await tx.paymentTransaction.create({
+        // 3. Record transaction in UserTransaction (separate from PaymentTransaction)
+        const transaction = await tx.userTransaction.create({
           data: {
             userId,
-            amount: cost,
-            currency: 'POINTS',
-            paymentMethod: 'POINT_REDEMPTION',
-            transactionId: `txn_pts_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
-            status: 'COMPLETED',
-            metadata: JSON.stringify({ itemName })
+            amount: -cost, // Negative for spending
+            type: 'SPEND',
+            description: `Purchased ${itemName}`,
+            metadata: JSON.stringify({ itemName, cost })
           }
         });
 
@@ -311,40 +309,30 @@ class UserService {
       const skip = (page - 1) * limit;
 
       const [transactions, total] = await Promise.all([
-        prisma.paymentTransaction.findMany({
+        prisma.userTransaction.findMany({
           where: {
-            userId,
-            currency: 'POINTS'
+            userId
           },
           orderBy: { createdAt: 'desc' },
           skip,
           take: limit
         }),
-        prisma.paymentTransaction.count({
+        prisma.userTransaction.count({
           where: {
-            userId,
-            currency: 'POINTS'
+            userId
           }
         })
       ]);
 
       // Format transactions
-      const formattedTransactions = transactions.map(t => {
-        let itemName = 'Point Transaction';
-        try {
-          const meta = JSON.parse(t.metadata || '{}');
-          if (meta.itemName) itemName = meta.itemName;
-        } catch (e) {}
-
-        return {
-          id: t.id,
-          amount: t.amount,
-          type: t.paymentMethod === 'POINT_REDEMPTION' ? 'SPENT' : 'EARNED', // Currently only SPENT is implemented via this table for points
-          description: itemName,
-          date: t.createdAt,
-          status: t.status
-        };
-      });
+      const formattedTransactions = transactions.map(t => ({
+        id: t.id,
+        amount: t.amount,
+        type: t.type,
+        description: t.description,
+        date: t.createdAt,
+        metadata: t.metadata ? JSON.parse(t.metadata) : null
+      }));
 
       return {
         transactions: formattedTransactions,
@@ -1064,10 +1052,9 @@ class UserService {
           orderBy: { updatedAt: 'desc' },
           take: takeLimit
         }),
-        prisma.paymentTransaction.findMany({
+        prisma.userTransaction.findMany({
           where: {
-            userId: childId,
-            currency: 'POINTS'
+            userId: childId
           },
           orderBy: { createdAt: 'desc' },
           take: takeLimit
@@ -1108,22 +1095,14 @@ class UserService {
           timestamp: ts.updatedAt || ts.completedAt,
           details: { count: ts.currentCount }
         })),
-        ...purchases.map(p => {
-          let itemName = 'Item Purchase';
-          try {
-            const meta = JSON.parse(p.metadata || '{}');
-            if (meta.itemName) itemName = meta.itemName;
-          } catch (e) {}
-          
-          return {
-            id: p.id,
-            type: 'PURCHASE',
-            title: itemName,
-            points: -p.amount,
-            timestamp: p.createdAt,
-            details: { cost: p.amount }
-          };
-        })
+        ...purchases.map(p => ({
+          id: p.id,
+          type: p.type === 'SPEND' ? 'PURCHASE' : 'REWARD',
+          title: p.description || 'Transaction',
+          points: p.amount,
+          timestamp: p.createdAt,
+          details: { amount: Math.abs(p.amount) }
+        }))
       ];
 
       // Sort by timestamp desc and take top N

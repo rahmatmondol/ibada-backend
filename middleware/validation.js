@@ -359,8 +359,8 @@ const validateAmol = [
 
   body('completionType')
     .optional()
-    .isIn(['one_time', 'daily_reset', 'weekly_reset', 'monthly_reset'])
-    .withMessage('Completion type must be one of: one_time, daily_reset, weekly_reset, monthly_reset'),
+    .isIn(['one_time', 'daily_reset', 'weekly_reset', 'monthly_reset', 'yearly_reset'])
+    .withMessage('Completion type must be one of: one_time, daily_reset, weekly_reset, monthly_reset, yearly_reset'),
 
   body('isActive')
     .optional()

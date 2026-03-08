@@ -552,9 +552,25 @@ class AmolService {
 
       // Update user total points
       if (pointsChange !== 0) {
-        await prisma.user.update({
-          where: { id: userId },
-          data: { totalPoints: { increment: pointsChange } }
+        await prisma.$transaction(async (tx) => {
+          await tx.user.update({
+            where: { id: userId },
+            data: { totalPoints: { increment: pointsChange } }
+          });
+
+          await tx.userTransaction.create({
+            data: {
+              userId,
+              amount: pointsChange,
+              type: pointsChange > 0 ? 'EARN' : 'ADJUSTMENT',
+              description: pointsChange > 0 ? `Completed Ayah ${surahNumber}:${ayahNumber}` : `Uncompleted Ayah ${surahNumber}:${ayahNumber}`,
+              metadata: JSON.stringify({ 
+                surahNumber, 
+                ayahNumber,
+                isCompleted 
+              })
+            }
+          });
         });
       }
 
@@ -1687,9 +1703,25 @@ class AmolService {
       // Award points if needed (especially for reset/daily_reset where we might not mark as completed permanently)
       if (isCompleted && (completionType === 'reset' || completionType === 'daily_reset')) {
         if (userAmol.amol.rewardPoints > 0) {
-           await prisma.user.update({
-             where: { id: userId },
-             data: { totalPoints: { increment: userAmol.amol.rewardPoints } }
+           await prisma.$transaction(async (tx) => {
+             await tx.user.update({
+               where: { id: userId },
+               data: { totalPoints: { increment: userAmol.amol.rewardPoints } }
+             });
+
+             await tx.userTransaction.create({
+               data: {
+                 userId,
+                 amount: userAmol.amol.rewardPoints,
+                 type: 'EARN',
+                 description: `Completed ${userAmol.amol.title}`,
+                 metadata: JSON.stringify({ 
+                   amolId: userAmol.amol.id, 
+                   title: userAmol.amol.title,
+                   category: userAmol.amol.category?.name
+                 })
+               }
+             });
            });
         }
       }
@@ -2638,13 +2670,28 @@ class AmolService {
              updateData.pointsEarned = userAmol.pointsEarned + userAmol.amol.rewardPoints;
              
              // Add points to User profile
-             await prisma.user.update({
-                where: { id: userId },
-                data: {
+             await prisma.$transaction(async (tx) => {
+               await tx.user.update({
+                 where: { id: userId },
+                 data: {
                     totalPoints: {
                         increment: userAmol.amol.rewardPoints
                     }
-                }
+                 }
+               });
+
+               await tx.userTransaction.create({
+                 data: {
+                   userId,
+                   amount: userAmol.amol.rewardPoints,
+                   type: 'EARN',
+                   description: `Completed Dhikr ${userAmol.amol.title}`,
+                   metadata: JSON.stringify({ 
+                     amolId: userAmol.amol.id, 
+                     title: userAmol.amol.title
+                   })
+                 }
+               });
              });
         }
         
@@ -2872,13 +2919,28 @@ class AmolService {
       updateData.pointsEarned = userAmol.pointsEarned + userAmol.amol.rewardPoints;
 
       // Award points to user
-      await prisma.user.update({
-        where: { id: userId },
-        data: {
-          totalPoints: {
-            increment: userAmol.amol.rewardPoints
+      await prisma.$transaction(async (tx) => {
+        await tx.user.update({
+          where: { id: userId },
+          data: {
+            totalPoints: {
+              increment: userAmol.amol.rewardPoints
+            }
           }
-        }
+        });
+
+        await tx.userTransaction.create({
+          data: {
+            userId,
+            amount: userAmol.amol.rewardPoints,
+            type: 'EARN',
+            description: `Completed Dua ${userAmol.amol.title}`,
+            metadata: JSON.stringify({ 
+              amolId: userAmol.amol.id, 
+              title: userAmol.amol.title
+            })
+          }
+        });
       });
     }
 
@@ -3487,13 +3549,29 @@ class AmolService {
       // Award points to user if completed
       // Also handle points for 'reset' types even if isCompleted is reset to false
       if (isCompleted && (userAmol.pointsEarned === 0 || completionType === 'reset' || completionType === 'daily_reset')) {
-        await prisma.user.update({
-          where: { id: userId },
-          data: {
-            totalPoints: {
-              increment: userAmol.amol.rewardPoints
+        await prisma.$transaction(async (tx) => {
+          await tx.user.update({
+            where: { id: userId },
+            data: {
+              totalPoints: {
+                increment: userAmol.amol.rewardPoints
+              }
             }
-          }
+          });
+
+          await tx.userTransaction.create({
+             data: {
+               userId,
+               amount: userAmol.amol.rewardPoints,
+               type: 'EARN',
+               description: `Completed ${userAmol.amol.title}`,
+               metadata: JSON.stringify({ 
+                 amolId: userAmol.amol.id, 
+                 title: userAmol.amol.title,
+                 category: userAmol.amol.category?.name
+               })
+             }
+          });
         });
       }
 
@@ -3592,12 +3670,29 @@ class AmolService {
 
       // If completed, update user points
       if (isCompleted) {
-        await prisma.user.update({
-          where: { id: userId },
-          data: {
-            totalPoints: {
-              increment: userAmol.amol.rewardPoints || 0
+        await prisma.$transaction(async (tx) => {
+          await tx.user.update({
+            where: { id: userId },
+            data: {
+              totalPoints: {
+                increment: userAmol.amol.rewardPoints || 0
+              }
             }
+          });
+
+          if ((userAmol.amol.rewardPoints || 0) > 0) {
+            await tx.userTransaction.create({
+              data: {
+                userId,
+                amount: userAmol.amol.rewardPoints || 0,
+                type: 'EARN',
+                description: `Completed Dhikr ${userAmol.amol.title}`,
+                metadata: JSON.stringify({ 
+                  amolId: userAmol.amol.id, 
+                  title: userAmol.amol.title
+                })
+              }
+            });
           }
         });
       }

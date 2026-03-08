@@ -89,6 +89,7 @@ model User {
   ywtlLikes       YwtlLike[]
   dhikrLogs       DhikrLog[]
   userAssets      UserAsset[]
+  userTransactions UserTransaction[]
 
   @@map("users")
 }
@@ -667,6 +668,22 @@ model PaymentTransaction {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@map("payment_transactions")
+}
+
+// User (Point) Transaction model - Separate from Payment
+model UserTransaction {
+  id              String   @id @default(cuid())
+  userId          String   @map("user_id")
+  amount          Int      // Positive for earning, negative for spending
+  type            String   @map("type") // 'EARN', 'SPEND', 'ADJUSTMENT'
+  description     String?
+  metadata        String?  // JSON as string
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_transactions")
 }
 
 // AI Chat Conversation model
