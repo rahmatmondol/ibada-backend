@@ -904,18 +904,45 @@ class AmolService {
    */
   async deleteAmol(amolId) {
     try {
-      // Check if Amol has active participants
-      const participantCount = await prisma.userAmol.count({
-        where: {
-          amolId,
-          isCompleted: false
-        }
+      const amol = await prisma.amol.findUnique({
+        where: { id: amolId },
+        select: { title: true }
       });
 
-      if (participantCount > 0) {
-        throw new ApiError(400, 'Cannot delete Amol with active participants', ErrorCodes.VALIDATION_ERROR);
+      if (!amol) {
+        throw new ApiError(404, 'Amol not found', ErrorCodes.NOT_FOUND);
       }
 
+      // Fetch all participants (active or completed)
+      const participants = await prisma.userAmol.findMany({
+        where: { amolId },
+        select: { userId: true }
+      });
+
+      // Remove all participants first
+      if (participants.length > 0) {
+        await prisma.userAmol.deleteMany({
+          where: { amolId }
+        });
+
+        // Notify all participants
+        const userIds = participants.map(p => p.userId);
+        // Use a loop or bulk notification if available. 
+        // Since notificationService.createNotification is per-user, we loop.
+        // To avoid blocking deletion, we can run this asynchronously or await it.
+        // Given the requirement "remove first and then notify", we do this after delete.
+        
+        for (const userId of userIds) {
+          notificationService.createNotification(userId, {
+            title: 'Amol Deleted',
+            message: `The Amol "${amol.title}" you were participating in has been removed by the admin.`,
+            notificationType: 'AMOL_DELETED',
+            data: { amolId, title: amol.title }
+          }).catch(err => console.error(`Failed to notify user ${userId} about amol deletion`, err));
+        }
+      }
+
+      // Finally delete the Amol
       await prisma.amol.delete({
         where: { id: amolId }
       });
@@ -923,6 +950,7 @@ class AmolService {
       return true;
     } catch (error) {
       if (error instanceof ApiError) throw error;
+      console.error('Delete Amol error:', error);
       throw new ApiError(500, 'Failed to delete Amol', ErrorCodes.DATABASE_ERROR);
     }
   }

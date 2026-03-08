@@ -235,7 +235,13 @@ const generateImageUrl = (filename, type) => {
   }
 
   const baseUrl = process.env.HOST_URL || 'http://localhost:3000';
-  // Handle different types or default
+  
+  // If it's already a relative path starting with /uploads, prepend base URL
+  if (filename.startsWith('/uploads/')) {
+    return `${baseUrl}${filename}`;
+  }
+
+  // Return full URL
   if (type === 'profile') return `${baseUrl}/uploads/profile-images/${filename}`;
   if (type === 'amol') return `${baseUrl}/uploads/amol-images/${filename}`;
   if (type === 'community-images') return `${baseUrl}/uploads/community-images/${filename}`;
