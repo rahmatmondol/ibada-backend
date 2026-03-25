@@ -9,7 +9,7 @@ const router = express.Router();
 // Rate limiting for Islamic tools endpoints
 const toolsRateLimit = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 500, // limit each IP to 50 requests per windowMs
+  max: 2000, // limit each IP to 2000 requests per windowMs (increased from 500)
   message: {
     error: 'Too many requests to Islamic tools, please try again later.',
     code: 'TOOLS_RATE_LIMIT_EXCEEDED'

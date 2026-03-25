@@ -12,7 +12,7 @@ const router = express.Router();
 // Rate limiting for user management endpoints
 const userRateLimit = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 20, // limit each IP to 20 requests per windowMs
+  max: 100, // limit each IP to 100 requests per windowMs (increased from 20)
   message: {
     error: 'Too many user management requests, please try again later.',
     code: 'USER_RATE_LIMIT_EXCEEDED'
@@ -24,7 +24,7 @@ const userRateLimit = rateLimit({
 // Stricter rate limiting for sensitive operations
 const sensitiveRateLimit = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 5, // limit each IP to 5 requests per windowMs
+  max: 20, // limit each IP to 20 requests per windowMs (increased from 5)
   message: {
     error: 'Too many sensitive operation attempts, please try again later.',
     code: 'SENSITIVE_RATE_LIMIT_EXCEEDED'

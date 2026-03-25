@@ -229,7 +229,7 @@ function requireSelfOrAdmin(userIdParam = 'userId') {
 /**
  * Rate limiting by user ID
  */
-function rateLimitByUser(maxRequests = 100, windowMs = 900000) {
+function rateLimitByUser(maxRequests = 500, windowMs = 900000) {
   return async (req, res, next) => {
     try {
       if (!req.user) {

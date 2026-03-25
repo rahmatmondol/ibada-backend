@@ -10,7 +10,7 @@ const router = express.Router();
 // Rate limiting for masjid endpoints
 const masjidRateLimit = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 30, // limit each IP to 30 requests per windowMs
+  max: 150, // limit each IP to 150 requests per windowMs (increased from 30)
   message: {
     error: 'Too many masjid requests, please try again later.',
     code: 'MASJID_RATE_LIMIT_EXCEEDED'
@@ -22,7 +22,7 @@ const masjidRateLimit = rateLimit({
 // Stricter rate limiting for posting content
 const postingRateLimit = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 5, // limit each IP to 5 posts per windowMs
+  max: 25, // limit each IP to 25 posts per windowMs (increased from 5)
   message: {
     error: 'Too many posts created, please try again later.',
     code: 'POSTING_RATE_LIMIT_EXCEEDED'

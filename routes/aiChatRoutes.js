@@ -10,7 +10,7 @@ const router = express.Router();
 // Rate limiting configurations
 const generalChatLimit = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 100, // 100 requests per 15 minutes
+  max: 500, // 500 requests per 15 minutes (increased from 100)
   message: {
     success: false,
     error: 'Too many requests. Please try again later.',
@@ -22,7 +22,7 @@ const generalChatLimit = rateLimit({
 
 const messageSendLimit = rateLimit({
   windowMs: 1 * 60 * 1000, // 1 minute
-  max: 20, // 20 messages per minute
+  max: 100, // 100 messages per minute (increased from 20)
   message: {
     success: false,
     error: 'Too many messages sent. Please slow down.',
@@ -34,7 +34,7 @@ const messageSendLimit = rateLimit({
 
 const conversationCreateLimit = rateLimit({
   windowMs: 60 * 60 * 1000, // 1 hour
-  max: 10, // 10 new conversations per hour
+  max: 50, // 50 new conversations per hour (increased from 10)
   message: {
     success: false,
     error: 'Too many conversations created. Please try again later.',

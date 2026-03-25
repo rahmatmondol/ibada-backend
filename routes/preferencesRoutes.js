@@ -10,7 +10,7 @@ const router = express.Router();
 // Rate limiting for preferences endpoints
 const preferencesRateLimit = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 30, // limit each IP to 30 requests per windowMs
+  max: 150, // limit each IP to 150 requests per windowMs (increased from 30)
   message: {
     error: 'Too many preferences requests, please try again later.',
     code: 'PREFERENCES_RATE_LIMIT_EXCEEDED'

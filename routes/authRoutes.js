@@ -10,7 +10,7 @@ const router = express.Router();
 // Rate limiting for authentication endpoints
 const authRateLimit = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 50, // limit each IP to 5 requests per windowMs
+  max: 200, // limit each IP to 200 requests per windowMs (increased from 50)
   message: {
     error: 'Too many authentication attempts, please try again later.',
     code: 'AUTH_RATE_LIMIT_EXCEEDED'
@@ -22,7 +22,7 @@ const authRateLimit = rateLimit({
 // Stricter rate limiting for sensitive operations
 const sensitiveRateLimit = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 3, // limit each IP to 3 requests per windowMs
+  max: 10, // limit each IP to 10 requests per windowMs (increased from 3)
   message: {
     error: 'Too many sensitive operation attempts, please try again later.',
     code: 'SENSITIVE_RATE_LIMIT_EXCEEDED'

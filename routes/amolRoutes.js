@@ -10,7 +10,7 @@ const router = express.Router();
 // Rate limiting for Amol endpoints
 const amolRateLimit = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 100, // limit each IP to 100 requests per windowMs
+  max: 500, // limit each IP to 500 requests per windowMs (increased from 100)
   message: {
     error: 'Too many Amol requests, please try again later.',
     code: 'AMOL_RATE_LIMIT_EXCEEDED'
@@ -22,7 +22,7 @@ const amolRateLimit = rateLimit({
 // Rate limiting for completion operations
 const completionRateLimit = rateLimit({
   windowMs: 5 * 60 * 1000, // 5 minutes
-  max: 200, // limit each IP to 20 completions per 5 minutes
+  max: 1000, // limit each IP to 1000 completions per 5 minutes (increased from 200)
   message: {
     error: 'Too many completion attempts, please try again later.',
     code: 'COMPLETION_RATE_LIMIT_EXCEEDED'

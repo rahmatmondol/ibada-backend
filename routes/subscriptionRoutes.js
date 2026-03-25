@@ -10,7 +10,7 @@ const router = express.Router();
 // Rate limiting for subscription endpoints
 const subscriptionRateLimit = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 20, // limit each IP to 20 requests per windowMs
+  max: 100, // limit each IP to 100 requests per windowMs (increased from 20)
   message: {
     error: 'Too many subscription requests, please try again later.',
     code: 'SUBSCRIPTION_RATE_LIMIT_EXCEEDED'
@@ -22,7 +22,7 @@ const subscriptionRateLimit = rateLimit({
 // Stricter rate limiting for payment operations
 const paymentRateLimit = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 5, // limit each IP to 5 requests per windowMs
+  max: 20, // limit each IP to 20 requests per windowMs (increased from 5)
   message: {
     error: 'Too many payment attempts, please try again later.',
     code: 'PAYMENT_RATE_LIMIT_EXCEEDED'

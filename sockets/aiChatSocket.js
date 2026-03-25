@@ -556,8 +556,8 @@ class AIChatSocket {
     const userLimits = this.rateLimitMap.get(userId) || {};
     
     const limits = {
-      message: { window: 60000, max: 20 }, // 20 messages per minute
-      stream: { window: 300000, max: 5 }   // 5 streams per 5 minutes
+      message: { window: 60000, max: 100 }, // 100 messages per minute (increased from 20)
+      stream: { window: 300000, max: 25 }   // 25 streams per 5 minutes (increased from 5)
     };
     
     const limit = limits[type];
